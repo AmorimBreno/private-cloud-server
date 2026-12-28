@@ -1,0 +1,100 @@
+name: Release & Deploy (GHCR + Tailscale)
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish-api-image:
+    name: Build & Push API Docker Image (GHCR)
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extrair tag imutável e owner em minúsculas (requisito GHCR)
+        id: meta
+        run: |
+          echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          echo "owner=$(printf '%s' '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Login no GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build e Push (linux/amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ steps.meta.outputs.owner }}/private-cloud-server-api:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-debian:
+    name: Deploy Seguro no Debian (Backup + Rollback Automático)
+    runs-on: ubuntu-latest
+    needs: publish-api-image
+    # Só executa automaticamente se os secrets do Tailscale + Debian estiverem configurados
+    if: ${{ vars.ENABLE_DEBIAN_CD == 'true' }}
+    steps:
+      - name: Conectar à rede privada Tailscale (ACL restrita tag:ci)
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Executar backup pré-migration, deploy imutável e rollback se falhar
+        env:
+          NEW_TAG: ${{ needs.publish-api-image.outputs.image_tag }}
+          SSH_KEY: ${{ secrets.DEBIAN_SSH_KEY }}
+          DEBIAN_HOST: ${{ secrets.DEBIAN_TS_HOST }}
+          DEBIAN_USER: ${{ secrets.DEBIAN_SSH_USER }}
+          REPO_DIR: ${{ vars.DEBIAN_REPO_DIR || '~/private-cloud-server' }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=accept-new "${DEBIAN_USER}@${DEBIAN_HOST}" bash -s <<EOF
+            set -euo pipefail
+            cd "${REPO_DIR}/infra"
+
+            echo "==> [1/4] Backup pré-migration do PostgreSQL..."
+            bash scripts/backup-postgres.sh
+
+            PREV_TAG="\$(grep -E '^API_IMAGE_TAG=' .env | cut -d= -f2- || echo 'local')"
+            echo "==> [2/4] Atualizando API_IMAGE_TAG: \${PREV_TAG} -> ${NEW_TAG}"
+            sed -i "s|^API_IMAGE_TAG=.*|API_IMAGE_TAG=${NEW_TAG}|" .env
+
+            echo "==> [3/4] Baixando e subindo nova imagem..."
+            docker compose pull api
+            docker compose up -d api
+
+            echo "==> [4/4] Validando /api/v1/health (timeout 45s)..."
+            for i in \$(seq 1 15); do
+              if curl -fsS http://127.0.0.1:8080/api/v1/health >/dev/null; then
+                echo "Deploy ${NEW_TAG} saudável!"
+                exit 0
+              fi
+              sleep 3
+            done
+
+            echo "ERRO: Healthcheck falhou! Executando rollback para \${PREV_TAG}..." >&2
+            sed -i "s|^API_IMAGE_TAG=.*|API_IMAGE_TAG=\${PREV_TAG}|" .env
+            docker compose up -d api
+            exit 1
+          EOF

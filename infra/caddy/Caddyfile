@@ -1,0 +1,40 @@
+{
+    # TLS é gerenciado pelo `tailscale serve` (HTTPS automático *.ts.net).
+    # Se no futuro usar domínio próprio direto no Caddy, basta remover esta linha.
+    auto_https off
+
+    servers {
+        # Confia nos headers X-Forwarded-* enviados pelo Tailscale Serve e rede Docker local,
+        # garantindo que o tusd e a API gerem URLs com https:// corretamente.
+        trusted_proxies static private_ranges 100.64.0.0/10
+    }
+}
+
+:8080 {
+    # Healthcheck leve apenas do gateway Caddy (não mascara falhas da API/Postgres).
+    # Para saúde real ponta a ponta (CI/CD e monitoramento), use /api/v1/health.
+    handle /healthz {
+        header Content-Type application/json
+        respond `{"status":"ok","service":"cloud-storage-gateway"}` 200
+    }
+
+    # Uploads resumíveis (protocolo tus) — matcher restrito a /uploads e /uploads/*
+    @tus_uploads path /uploads /uploads/*
+    handle @tus_uploads {
+        reverse_proxy tusd:1080 {
+            flush_interval -1
+        }
+    }
+
+    # Backend API em Rust (Axum) — streaming Range sem buffer excessivo
+    handle /api/* {
+        reverse_proxy api:3000 {
+            flush_interval -1
+        }
+    }
+
+    handle {
+        header Content-Type application/json
+        respond `{"error":"route_not_found"}` 404
+    }
+}

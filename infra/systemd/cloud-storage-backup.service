@@ -1,0 +1,12 @@
+[Unit]
+Description=Backup diario validado do PostgreSQL (Private Cloud Server)
+After=docker.service mnt-storage.mount
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=__RUN_USER__
+WorkingDirectory=__REPO_DIR__
+ExecStart=/usr/bin/env bash __REPO_DIR__/infra/scripts/backup-postgres.sh
+Nice=10
+IOSchedulingClass=idle

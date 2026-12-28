@@ -1,0 +1,15 @@
+# Segredos e variáveis locais
+.env
+infra/.env
+
+# Dados locais de desenvolvimento / testes
+data/
+*.dump
+*.sql.gz
+*.log
+
+# SO e editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

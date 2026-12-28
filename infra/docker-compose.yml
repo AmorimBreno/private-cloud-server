@@ -1,0 +1,134 @@
+services:
+  # Reverse Proxy interno preso estritamente em 127.0.0.1 (consumido via `tailscale serve`).
+  caddy:
+    image: caddy:2.8.4-alpine
+    container_name: cloud_caddy
+    restart: unless-stopped
+    mem_limit: 128m
+    ports:
+      - "127.0.0.1:${PROXY_PORT:-8080}:8080"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${SSD_DATA_DIR:-/var/lib/cloud-storage}/caddy/data:/data
+      - ${SSD_DATA_DIR:-/var/lib/cloud-storage}/caddy/config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+      tusd:
+        condition: service_started
+    networks:
+      - cloud_net
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Banco de dados único (Debian Bookworm para estabilidade de collation e compatibilidade pgvector).
+  # Os dados DEVEM residir no SSD interno do notebook (nunca em HD externo USB).
+  postgres:
+    image: postgres:16.6-bookworm
+    container_name: cloud_postgres
+    restart: unless-stopped
+    shm_size: 256m
+    mem_limit: 512m
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cloud_storage}
+      POSTGRES_USER: ${POSTGRES_USER:-cloud_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env}
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - ${SSD_DATA_DIR:-/var/lib/cloud-storage}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-cloud_admin} -d $${POSTGRES_DB:-cloud_storage}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - cloud_net
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Servidor de uploads resumíveis (protocolo tus) integrado à API Rust via HTTP hooks.
+  tusd:
+    image: tusproject/tusd:v2.8.0
+    container_name: cloud_tusd
+    restart: unless-stopped
+    mem_limit: 256m
+    user: "${PUID:-1000}:${PGID:-1000}"
+    command:
+      - "-upload-dir=/srv/tusd-data"
+      - "-base-path=/uploads/"
+      - "-behind-proxy=true"
+      - "-host=0.0.0.0"
+      - "-port=1080"
+      - "-max-size=${TUS_MAX_SIZE:-10737418240}"
+      - "-hooks-http=http://api:3000/internal/tus-hooks?secret=${TUS_HOOK_SECRET:-}"
+      - "-hooks-enabled-events=pre-create,post-finish"
+      - "-hooks-http-forward-headers=Authorization,X-Device-Id"
+    volumes:
+      - ${STORAGE_ROOT:-/mnt/storage}/uploads:/srv/tusd-data
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - cloud_net
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Backend API + Worker de Mídia em Rust (Axum + SQLx + Tokio).
+  api:
+    image: ${API_IMAGE:-private-cloud-server-api}:${API_IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    container_name: cloud_api
+    restart: unless-stopped
+    mem_limit: 1024m
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      BIND_ADDR: 0.0.0.0:3000
+      PGHOST: postgres
+      PGPORT: 5432
+      PGUSER: ${POSTGRES_USER:-cloud_admin}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env}
+      PGDATABASE: ${POSTGRES_DB:-cloud_storage}
+      STORAGE_ROOT: /mnt/storage
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no arquivo .env}
+      TUS_HOOK_SECRET: ${TUS_HOOK_SECRET:-}
+      MEDIA_WORKER_CONCURRENCY: ${MEDIA_WORKER_CONCURRENCY:-2}
+      REQUIRE_STORAGE_SENTINEL: ${REQUIRE_STORAGE_SENTINEL:-true}
+      APP_MIN_COMPATIBLE_VERSION: ${APP_MIN_COMPATIBLE_VERSION:-0.1.0}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      JIKAN_RATE_LIMIT_RPS: ${JIKAN_RATE_LIMIT_RPS:-1}
+      RUST_LOG: ${RUST_LOG:-info,cloud_server=debug}
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - ${STORAGE_ROOT:-/mnt/storage}:/mnt/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - cloud_net
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  cloud_net:
+    driver: bridge
