@@ -2,8 +2,13 @@
 .env
 infra/.env
 
+# Build artifacts Rust
+target/
+backend/target/
+
 # Dados locais de desenvolvimento / testes
 data/
+benchmarks/.bench-data/
 *.dump
 *.sql.gz
 *.log

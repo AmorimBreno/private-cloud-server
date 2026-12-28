@@ -1,7 +1,31 @@
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
+
+/// Campo de PATCH que diferencia explicitamente:
+/// - campo ausente no JSON (`Absent`)
+/// - campo enviado como `null` (`Null`) -> ex.: mover pasta para raiz `parent_id: null`
+/// - campo enviado com valor (`Value(T)`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum PatchField<T> {
+    #[default]
+    Absent,
+    Null,
+    Value(T),
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for PatchField<T> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        match Option::<T>::deserialize(deserializer)? {
+            Some(v) => Ok(Self::Value(v)),
+            None => Ok(Self::Null),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -73,10 +97,50 @@ pub struct NodeDto {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
-    /// Calculado dinamicamente via LATERAL JOIN para pastas (0 em arquivos).
+    /// Calculado dinamicamente via LATERAL Index-Only Scan para pastas (0 em arquivos).
     pub item_count: i64,
     /// Até 3 hashes BLAKE3 dos arquivos internos com preview para o efeito "espiar pasta".
     pub preview_hashes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NodesPageDto {
+    pub items: Vec<NodeDto>,
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BreadcrumbDto {
+    pub id: Uuid,
+    pub name: String,
+    pub depth: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FolderStatsDto {
+    pub folder_id: Uuid,
+    pub total_bytes: i64,
+    pub file_count: i64,
+    pub folder_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchHitDto {
+    pub entity_type: String,
+    pub entity_id: Uuid,
+    pub subtype: String,
+    pub parent_id: Option<Uuid>,
+    pub is_pinned: bool,
+    pub title: String,
+    pub score: f32,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchResponseDto {
+    pub query: String,
+    pub results: Vec<SearchHitDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -91,4 +155,29 @@ pub struct ReleaseManifest {
     pub download_url: String,
     pub sha256: String,
     pub created_at: DateTime<Utc>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct SamplePatch {
+        #[serde(default)]
+        parent_id: PatchField<Uuid>,
+    }
+
+    #[test]
+    fn patch_field_distinguishes_absent_null_and_value() {
+        let absent: SamplePatch = serde_json::from_str("{}").expect("absent");
+        assert_eq!(absent.parent_id, PatchField::Absent);
+
+        let null_val: SamplePatch = serde_json::from_str(r#"{"parent_id":null}"#).expect("null");
+        assert_eq!(null_val.parent_id, PatchField::Null);
+
+        let uid = Uuid::new_v4();
+        let with_val: SamplePatch =
+            serde_json::from_str(&format!(r#"{{"parent_id":"{uid}"}}"#)).expect("val");
+        assert_eq!(with_val.parent_id, PatchField::Value(uid));
+    }
 }

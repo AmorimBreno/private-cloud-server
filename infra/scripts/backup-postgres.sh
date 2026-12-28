@@ -6,13 +6,14 @@
 # Agendamento recomendado: infra/systemd/cloud-storage-backup.timer
 # ==============================================================================
 set -euo pipefail
+umask 077
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 ENV_FILE="${INFRA_DIR}/.env"
 ALLOW_UNMOUNTED="${1:-}"
 RETENTION_DAYS="${RETENTION_DAYS:-14}"
-LOCK_FILE="/tmp/cloud-storage-backup.lock"
+LOCK_FILE="${INFRA_DIR}/.backup.lock"
 
 # Parser seguro de arquivo .env (não executa comandos nem expande $ na senha)
 read_env_var() {
@@ -39,7 +40,7 @@ if [[ ! -f "${ENV_FILE}" ]]; then
   exit 1
 fi
 
-# Impede sobreposição entre timer diário e backup pré-deploy do CI/CD
+# Impede sobreposição entre timer diário e backup pré-deploy do CI/CD (lock por projeto, não /tmp)
 exec 200>"${LOCK_FILE}"
 if ! flock -n 200; then
   echo "[$(date -Is)] Outro backup já está em andamento. Encerrando." >&2
@@ -51,10 +52,10 @@ POSTGRES_DB="$(read_env_var "POSTGRES_DB" "cloud_storage")"
 POSTGRES_USER="$(read_env_var "POSTGRES_USER" "cloud_admin")"
 BACKUP_DIR="${STORAGE_ROOT}/backups/postgres"
 
-# Evita gravar no SSD raiz caso o MergerFS esteja desmontado
+# Em produção exige AMBOS: ponto de montagem ativo E arquivo sentinela (evita gravar no SSD raiz)
 if [[ "${ALLOW_UNMOUNTED}" != "--allow-unmounted" ]]; then
-  if ! mountpoint -q "${STORAGE_ROOT}" && [[ ! -f "${STORAGE_ROOT}/.storage-ready" ]]; then
-    echo "[$(date -Is)] Abortando: ${STORAGE_ROOT} não está montado e .storage-ready não existe." >&2
+  if ! mountpoint -q "${STORAGE_ROOT}" || [[ ! -f "${STORAGE_ROOT}/.storage-ready" ]]; then
+    echo "[$(date -Is)] Abortando: ${STORAGE_ROOT} deve estar montado E conter .storage-ready." >&2
     echo "Use --allow-unmounted se estiver testando sem HDs externos." >&2
     exit 1
   fi
@@ -73,9 +74,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "[$(date -Is)] Iniciando dump do banco '${POSTGRES_DB}'..."
-docker compose -f "${INFRA_DIR}/docker-compose.yml" exec -T postgres \
-  pg_dump -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -Fc > "${TMP_FILE}"
+COMPOSE_CMD=(docker compose --project-directory "${INFRA_DIR}" --env-file "${ENV_FILE}" -f "${INFRA_DIR}/docker-compose.yml")
+
+echo "[$(date -Is)] Iniciando dump comprimido (zstd) do banco '${POSTGRES_DB}'..."
+"${COMPOSE_CMD[@]}" exec -T postgres \
+  pg_dump -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -Fc --compress=zstd:3 > "${TMP_FILE}"
 
 if [[ ! -s "${TMP_FILE}" ]]; then
   echo "[$(date -Is)] Erro: arquivo de backup ficou vazio." >&2
@@ -83,7 +86,7 @@ if [[ ! -s "${TMP_FILE}" ]]; then
 fi
 
 echo "[$(date -Is)] Validando integridade do dump (pg_restore --list)..."
-docker compose -f "${INFRA_DIR}/docker-compose.yml" exec -T postgres \
+"${COMPOSE_CMD[@]}" exec -T postgres \
   pg_restore --list < "${TMP_FILE}" >/dev/null
 
 mv "${TMP_FILE}" "${FINAL_FILE}"

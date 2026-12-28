@@ -8,13 +8,17 @@ use cloud_core::sync::{
 use cloud_core::SERVER_OP_SCHEMA_VERSION;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::FromRow;
+use sqlx::{Acquire, FromRow, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::auth::AuthUser;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
+use crate::routes::nodes::validate_move_target;
 use crate::state::AppState;
-use crate::sync_log::append_sync_event;
+use crate::sync_log::{SYNC_SEQ_ADVISORY_KEY, TREE_MOVE_ADVISORY_KEY};
+
+const MAX_SYNC_PUSH_BATCH: usize = 500;
+const SYNC_TX_CHUNK_SIZE: usize = 100;
 
 #[derive(Debug, Deserialize)]
 pub struct SyncPullQuery {
@@ -91,21 +95,27 @@ pub async fn pull_events(
     }))
 }
 
-/// Push do Outbox offline do cliente com:
-/// 1. Idempotência por `op_id` (`applied_ops`)
-/// 2. Pipeline de upcasting (`schema_version -> SERVER_OP_SCHEMA_VERSION`)
-/// 3. Detecção otimista de conflito por `base_version`
-/// 4. Quarentena zero-perda (`sync_quarantine`) para erros inesperados
+/// Push em lote com chunking transacional (até 100 ops por WAL fsync):
+/// - Limite de 500 ops/request
+/// - Idempotência atômica dentro da tx via `INSERT INTO applied_ops ... ON CONFLICT DO NOTHING`
+///   (zero falsos positivos em `sync_quarantine` sob retries concorrentes!)
+/// - `SAVEPOINT` por operação isolando falhas inesperadas para `sync_quarantine`
+/// - Preserva ordem global de locks (`TREE_MOVE_ADVISORY_KEY -> SYNC_SEQ_ADVISORY_KEY`)
 pub async fn push_ops(
     State(state): State<AppState>,
     auth: AuthUser,
     Json(req): Json<SyncPushRequest>,
 ) -> AppResult<Json<SyncPushResponse>> {
-    let mut results = Vec::with_capacity(req.ops.len());
+    if req.ops.len() > MAX_SYNC_PUSH_BATCH {
+        return Err(AppError::BadRequest(format!(
+            "Lote excede o máximo permitido de {MAX_SYNC_PUSH_BATCH} operações por requisição"
+        )));
+    }
 
-    for op in req.ops {
-        let res = apply_single_op(&state, auth.device_id, op).await?;
-        results.push(res);
+    let mut results = Vec::with_capacity(req.ops.len());
+    for chunk in req.ops.chunks(SYNC_TX_CHUNK_SIZE) {
+        let mut chunk_results = apply_chunk(&state, auth.device_id, chunk).await?;
+        results.append(&mut chunk_results);
     }
 
     Ok(Json(SyncPushResponse {
@@ -114,7 +124,6 @@ pub async fn push_ops(
     }))
 }
 
-/// Ponto único para encadear traduções (`v1 -> v2 -> v3`) quando uma tabela core evoluir.
 fn upcast_op(op: &OutboxOp) -> Result<Value, String> {
     if op.schema_version > SERVER_OP_SCHEMA_VERSION {
         return Err(format!(
@@ -125,245 +134,562 @@ fn upcast_op(op: &OutboxOp) -> Result<Value, String> {
     if op.schema_version < 1 {
         return Err(format!("schema_version inválido: {}", op.schema_version));
     }
-    // Na v1 o payload já está na versão atual; futuros upcasts entram em cadeia aqui.
     Ok(op.payload.clone())
 }
 
-async fn apply_single_op(
+async fn apply_chunk(
     state: &AppState,
     device_id: Uuid,
-    op: OutboxOp,
-) -> AppResult<SyncOpResult> {
-    // 1. Checa idempotência antes de abrir qualquer alteração
-    let existing: Option<Option<i64>> =
-        sqlx::query_scalar("SELECT server_seq FROM applied_ops WHERE op_id = $1")
-            .bind(op.op_id)
-            .fetch_optional(&state.pool)
+    chunk: &[OutboxOp],
+) -> AppResult<Vec<SyncOpResult>> {
+    let mut tx = state.pool.begin().await?;
+
+    let needs_tree_lock = chunk.iter().any(|op| {
+        op.entity_type == "node"
+            && op.action == "upsert"
+            && op.payload.as_object().is_some_and(|m| m.contains_key("parent_id"))
+    });
+
+    if needs_tree_lock {
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(TREE_MOVE_ADVISORY_KEY)
+            .execute(&mut *tx)
             .await?;
-
-    if let Some(seq) = existing {
-        return Ok(SyncOpResult {
-            op_id: op.op_id,
-            status: OpApplyStatus::Duplicate,
-            server_seq: seq,
-            server_version: None,
-            message: Some("Operação já aplicada anteriormente".to_string()),
-        });
     }
 
-    // 2. Upcast de versão de schema (em falha, quarentena sem descartar o payload bruto)
-    let payload = match upcast_op(&op) {
-        Ok(p) => p,
-        Err(reason) => {
-            quarantine_op(state, device_id, &op, &reason).await?;
-            return Ok(SyncOpResult {
+    // Adquire lock global de `sync_events` UMA única vez para todo o chunk de até 100 ops
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(SYNC_SEQ_ADVISORY_KEY)
+        .execute(&mut *tx)
+        .await?;
+
+    let mut results = Vec::with_capacity(chunk.len());
+    let mut quarantined: Vec<(OutboxOp, String)> = Vec::new();
+
+    for op in chunk {
+        let payload = match upcast_op(op) {
+            Ok(p) => p,
+            Err(reason) => {
+                quarantined.push((op.clone(), reason.clone()));
+                results.push(SyncOpResult {
+                    op_id: op.op_id,
+                    status: OpApplyStatus::Quarantined,
+                    server_seq: None,
+                    server_version: None,
+                    message: Some(reason),
+                });
+                continue;
+            }
+        };
+
+        let mut sp = tx.begin().await?;
+
+        // Idempotência atômica dentro da transação (elimina race condition sob retries concorrentes)
+        let claimed: Option<Uuid> = sqlx::query_scalar(
+            r#"
+            INSERT INTO applied_ops (op_id, device_id, status)
+            VALUES ($1, $2, 'pending')
+            ON CONFLICT (op_id) DO NOTHING
+            RETURNING op_id
+            "#,
+        )
+        .bind(op.op_id)
+        .bind(device_id)
+        .fetch_optional(&mut *sp)
+        .await?;
+
+        if claimed.is_none() {
+            sp.rollback().await?;
+            let existing_seq: Option<i64> = sqlx::query_scalar(
+                "SELECT server_seq FROM applied_ops WHERE op_id = $1",
+            )
+            .bind(op.op_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .flatten();
+
+            results.push(SyncOpResult {
                 op_id: op.op_id,
-                status: OpApplyStatus::Quarantined,
-                server_seq: None,
+                status: OpApplyStatus::Duplicate,
+                server_seq: existing_seq,
                 server_version: None,
-                message: Some(reason),
+                message: Some("Operação já aplicada anteriormente".to_string()),
             });
+            continue;
         }
-    };
 
-    // 3. Executa operação dentro de transação com detecção de conflito por `base_version`
-    let apply_outcome = execute_entity_op(state, device_id, &op, &payload).await;
-    match apply_outcome {
-        Ok(result) => Ok(result),
-        Err(reason) => {
-            quarantine_op(state, device_id, &op, &reason).await?;
-            Ok(SyncOpResult {
-                op_id: op.op_id,
-                status: OpApplyStatus::Quarantined,
-                server_seq: None,
-                server_version: None,
-                message: Some(reason),
-            })
+        match execute_entity_op(&mut sp, device_id, op, &payload).await {
+            Ok(OpOutcome::Applied {
+                server_version,
+                event_action,
+                event_payload,
+            }) => {
+                // Já estamos sob SYNC_SEQ_ADVISORY_KEY neste chunk: INSERT direto sem 2º lock
+                let seq: i64 = sqlx::query_scalar(
+                    r#"
+                    INSERT INTO sync_events (entity_type, entity_id, action, schema_version, payload, device_id)
+                    VALUES ($1, $2, $3, $4, $5, $6)
+                    RETURNING seq
+                    "#,
+                )
+                .bind(&op.entity_type)
+                .bind(op.entity_id)
+                .bind(event_action)
+                .bind(SERVER_OP_SCHEMA_VERSION)
+                .bind(event_payload)
+                .bind(Some(device_id))
+                .fetch_one(&mut *sp)
+                .await?;
+
+                sqlx::query(
+                    "UPDATE applied_ops SET server_seq = $2, status = 'applied' WHERE op_id = $1",
+                )
+                .bind(op.op_id)
+                .bind(seq)
+                .execute(&mut *sp)
+                .await?;
+
+                sp.commit().await?;
+                results.push(SyncOpResult {
+                    op_id: op.op_id,
+                    status: OpApplyStatus::Applied,
+                    server_seq: Some(seq),
+                    server_version: Some(server_version),
+                    message: None,
+                });
+            }
+            Ok(OpOutcome::Conflict {
+                current_version,
+                message,
+            }) => {
+                sp.rollback().await?;
+                results.push(SyncOpResult {
+                    op_id: op.op_id,
+                    status: OpApplyStatus::Conflict,
+                    server_seq: None,
+                    server_version: Some(current_version),
+                    message: Some(message),
+                });
+            }
+            Err(reason) => {
+                sp.rollback().await?;
+                quarantined.push((op.clone(), reason.clone()));
+                results.push(SyncOpResult {
+                    op_id: op.op_id,
+                    status: OpApplyStatus::Quarantined,
+                    server_seq: None,
+                    server_version: None,
+                    message: Some(reason),
+                });
+            }
         }
     }
+
+    tx.commit().await?;
+
+    // Persiste eventuais quarentenas fora da tx principal (idempotente por UNIQUE op_id)
+    for (op, reason) in quarantined {
+        let raw = serde_json::to_value(&op).unwrap_or_else(|_| json!({}));
+        let _ = sqlx::query(
+            r#"
+            INSERT INTO sync_quarantine (id, op_id, device_id, entity_type, entity_id, schema_version, raw_op, error_reason)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            ON CONFLICT (op_id) DO NOTHING
+            "#,
+        )
+        .bind(Uuid::now_v7())
+        .bind(op.op_id)
+        .bind(device_id)
+        .bind(&op.entity_type)
+        .bind(op.entity_id)
+        .bind(op.schema_version)
+        .bind(raw)
+        .bind(&reason)
+        .execute(&state.pool)
+        .await;
+    }
+
+    Ok(results)
+}
+
+enum OpOutcome {
+    Applied {
+        server_version: i64,
+        event_action: &'static str,
+        event_payload: Value,
+    },
+    Conflict {
+        current_version: i64,
+        message: String,
+    },
 }
 
 async fn execute_entity_op(
-    state: &AppState,
-    device_id: Uuid,
+    tx: &mut Transaction<'_, Postgres>,
+    _device_id: Uuid,
     op: &OutboxOp,
     payload: &Value,
-) -> Result<SyncOpResult, String> {
-    let mut tx = state
-        .pool
-        .begin()
-        .await
-        .map_err(|e| format!("Falha ao iniciar transação: {e}"))?;
+) -> Result<OpOutcome, String> {
+    let map = payload.as_object();
 
-    let (server_version, event_action, event_payload) = match (op.entity_type.as_str(), op.action.as_str()) {
-        ("node", "upsert") => {
+    match (op.entity_type.as_str(), op.action.as_str()) {
+        ("node", "upsert" | "patch_props") => {
+            let current: Option<(i64, Option<Uuid>)> = sqlx::query_as(
+                "SELECT version, parent_id FROM nodes WHERE id = $1 FOR UPDATE",
+            )
+            .bind(op.entity_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+            if let (Some((curr_ver, _)), Some(base)) = (current, op.base_version) {
+                if curr_ver != base {
+                    return Ok(OpOutcome::Conflict {
+                        current_version: curr_ver,
+                        message: format!("Conflito de versão em node: base={base}, atual={curr_ver}"),
+                    });
+                }
+            }
+
+            let has_parent_key = map.is_some_and(|m| m.contains_key("parent_id"));
+            let explicit_parent: Option<Uuid> = payload
+                .get("parent_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+
+            if has_parent_key {
+                if let Some(new_pid) = explicit_parent {
+                    validate_move_target(tx, op.entity_id, new_pid)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+
+            let name_opt = payload.get("name").and_then(Value::as_str).map(str::trim);
+            let kind = payload
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("folder");
+            let is_pinned_opt = payload.get("is_pinned").and_then(Value::as_bool);
+            let folder_style_opt = payload.get("folder_style").cloned();
+            let custom_props_opt = payload.get("custom_props").cloned();
+
+            if let Some(ref props) = custom_props_opt {
+                if !props.is_object() {
+                    return Err("custom_props deve ser um objeto JSON".to_string());
+                }
+            }
+
+            let ver: i64 = if current.is_some() {
+                sqlx::query_scalar(
+                    r#"
+                    UPDATE nodes
+                    SET name = COALESCE($2, name),
+                        parent_id = CASE WHEN $3::bool THEN $4 ELSE parent_id END,
+                        is_pinned = COALESCE($5, is_pinned),
+                        folder_style = COALESCE($6, folder_style),
+                        custom_props = CASE
+                            WHEN $7::jsonb IS NOT NULL THEN jsonb_strip_nulls(custom_props || $7::jsonb)
+                            ELSE custom_props
+                        END,
+                        version = version + 1,
+                        updated_at = now(),
+                        deleted_at = NULL,
+                        deleted_by_ancestor_id = NULL
+                    WHERE id = $1
+                    RETURNING version
+                    "#,
+                )
+                .bind(op.entity_id)
+                .bind(name_opt)
+                .bind(has_parent_key)
+                .bind(explicit_parent)
+                .bind(is_pinned_opt)
+                .bind(&folder_style_opt)
+                .bind(&custom_props_opt)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(|e| e.to_string())?
+            } else {
+                let insert_name = name_opt
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "Campo obrigatório 'name' ausente em node.upsert".to_string())?;
+                sqlx::query_scalar(
+                    r#"
+                    INSERT INTO nodes (id, parent_id, kind, name, is_pinned, folder_style, custom_props)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7)
+                    RETURNING version
+                    "#,
+                )
+                .bind(op.entity_id)
+                .bind(explicit_parent)
+                .bind(kind)
+                .bind(insert_name)
+                .bind(is_pinned_opt.unwrap_or(false))
+                .bind(folder_style_opt.unwrap_or_else(|| json!({})))
+                .bind(custom_props_opt.unwrap_or_else(|| json!({})))
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(|e| e.to_string())?
+            };
+
+            let mut ev = payload.clone();
+            if let Some(obj) = ev.as_object_mut() {
+                obj.insert("id".to_string(), json!(op.entity_id));
+                obj.insert("version".to_string(), json!(ver));
+            }
+            Ok(OpOutcome::Applied {
+                server_version: ver,
+                event_action: "upsert",
+                event_payload: ev,
+            })
+        }
+        ("node", "delete" | "delete_subtree") => {
+            let now = Utc::now();
+            let ver: Option<i64> = sqlx::query_scalar(
+                r#"
+                UPDATE nodes
+                SET deleted_at = $2, deleted_by_ancestor_id = NULL, version = version + 1, updated_at = $2
+                WHERE id = $1
+                RETURNING version
+                "#,
+            )
+            .bind(op.entity_id)
+            .bind(now)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+            let _ = sqlx::query(
+                r#"
+                WITH RECURSIVE sub(id) AS (
+                    SELECT id FROM nodes WHERE parent_id = $1 AND deleted_at IS NULL
+                    UNION ALL
+                    SELECT n.id FROM nodes n JOIN sub s ON n.parent_id = s.id WHERE n.deleted_at IS NULL
+                )
+                UPDATE nodes
+                SET deleted_at = $2, deleted_by_ancestor_id = $1, version = version + 1, updated_at = $2
+                WHERE id IN (SELECT id FROM sub)
+                "#,
+            )
+            .bind(op.entity_id)
+            .bind(now)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+            Ok(OpOutcome::Applied {
+                server_version: ver.unwrap_or(1),
+                event_action: "delete_subtree",
+                event_payload: json!({ "id": op.entity_id, "deleted_at": now }),
+            })
+        }
+        ("media_entry", "upsert") => {
             let current_ver: Option<i64> =
-                sqlx::query_scalar("SELECT version FROM nodes WHERE id = $1 FOR UPDATE")
+                sqlx::query_scalar("SELECT version FROM media_entries WHERE id = $1 FOR UPDATE")
                     .bind(op.entity_id)
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await
                     .map_err(|e| e.to_string())?;
 
             if let (Some(curr), Some(base)) = (current_ver, op.base_version) {
                 if curr != base {
-                    tx.rollback().await.ok();
-                    return Ok(SyncOpResult {
-                        op_id: op.op_id,
-                        status: OpApplyStatus::Conflict,
-                        server_seq: None,
-                        server_version: Some(curr),
-                        message: Some(format!("Conflito de versão em node: base={base}, atual={curr}")),
+                    return Ok(OpOutcome::Conflict {
+                        current_version: curr,
+                        message: format!("Conflito de versão em media_entry: base={base}, atual={curr}"),
                     });
                 }
             }
 
-            let kind = payload
-                .get("kind")
-                .and_then(Value::as_str)
-                .unwrap_or("folder");
-            let name = payload
-                .get("name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Campo obrigatório 'name' ausente em node.upsert".to_string())?;
-            let parent_id = payload
-                .get("parent_id")
-                .and_then(Value::as_str)
-                .and_then(|s| Uuid::parse_str(s).ok());
-            let is_pinned = payload
-                .get("is_pinned")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let folder_style = payload
-                .get("folder_style")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            let custom_props = payload
-                .get("custom_props")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-
-            let ver: i64 = sqlx::query_scalar(
-                r#"
-                INSERT INTO nodes (id, parent_id, kind, name, is_pinned, folder_style, custom_props)
-                VALUES ($1, $2, $3, $4, $5, $6, $7)
-                ON CONFLICT (id) DO UPDATE SET
-                    parent_id = EXCLUDED.parent_id,
-                    name = EXCLUDED.name,
-                    is_pinned = EXCLUDED.is_pinned,
-                    folder_style = EXCLUDED.folder_style,
-                    custom_props = nodes.custom_props || EXCLUDED.custom_props,
-                    version = nodes.version + 1,
-                    updated_at = now(),
-                    deleted_at = NULL
-                RETURNING version
-                "#,
-            )
-            .bind(op.entity_id)
-            .bind(parent_id)
-            .bind(kind)
-            .bind(name)
-            .bind(is_pinned)
-            .bind(&folder_style)
-            .bind(&custom_props)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|e| e.to_string())?;
-
-            (ver, "upsert", payload.clone())
-        }
-        ("node", "delete") => {
-            let ver: Option<i64> = sqlx::query_scalar(
-                "UPDATE nodes SET deleted_at = now(), version = version + 1, updated_at = now() WHERE id = $1 RETURNING version",
-            )
-            .bind(op.entity_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|e| e.to_string())?;
-            (ver.unwrap_or(1), "delete", json!({ "id": op.entity_id, "deleted": true }))
-        }
-        ("media_entry", "upsert") => {
-            let title = payload
-                .get("title")
-                .and_then(Value::as_str)
-                .unwrap_or("Sem título");
-            let kind = payload
-                .get("kind")
-                .and_then(Value::as_str)
-                .unwrap_or("anime");
-            let user_status = payload
-                .get("user_status")
-                .and_then(Value::as_str)
-                .unwrap_or("watching");
-            let current_season = payload
+            let title_opt = payload.get("title").and_then(Value::as_str);
+            let kind_opt = payload.get("kind").and_then(Value::as_str);
+            let user_status_opt = payload.get("user_status").and_then(Value::as_str);
+            let current_season_opt = payload
                 .get("current_season")
                 .and_then(Value::as_i64)
-                .unwrap_or(1) as i32;
-            let current_progress = payload
+                .map(|v| v as i32);
+            let current_progress_opt = payload
                 .get("current_progress")
                 .and_then(Value::as_i64)
-                .unwrap_or(0) as i32;
-            let progress_unit = payload
-                .get("progress_unit")
-                .and_then(Value::as_str)
-                .unwrap_or("ep");
-            let rating = payload.get("rating").and_then(Value::as_f64).map(|r| r as f32);
-            let is_pinned = payload
-                .get("is_pinned")
+                .map(|v| v as i32);
+            let progress_unit_opt = payload.get("progress_unit").and_then(Value::as_str);
+            let rating_opt = payload.get("rating").and_then(Value::as_f64).map(|r| r as f32);
+            let is_pinned_opt = payload.get("is_pinned").and_then(Value::as_bool);
+
+            // UPDATE parcial seguro: nunca sobrescreve título/campos omitidos por defaults!
+            let ver: i64 = if current_ver.is_some() {
+                sqlx::query_scalar(
+                    r#"
+                    UPDATE media_entries
+                    SET title = COALESCE($2, title),
+                        user_status = COALESCE($3, user_status),
+                        current_season = COALESCE($4, current_season),
+                        current_progress = COALESCE($5, current_progress),
+                        progress_unit = COALESCE($6, progress_unit),
+                        rating = COALESCE($7, rating),
+                        is_pinned = COALESCE($8, is_pinned),
+                        version = version + 1,
+                        updated_at = now(),
+                        deleted_at = NULL
+                    WHERE id = $1
+                    RETURNING version
+                    "#,
+                )
+                .bind(op.entity_id)
+                .bind(title_opt)
+                .bind(user_status_opt)
+                .bind(current_season_opt)
+                .bind(current_progress_opt)
+                .bind(progress_unit_opt)
+                .bind(rating_opt)
+                .bind(is_pinned_opt)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(|e| e.to_string())?
+            } else {
+                sqlx::query_scalar(
+                    r#"
+                    INSERT INTO media_entries (id, kind, title, user_status, current_season, current_progress, progress_unit, rating, is_pinned)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                    RETURNING version
+                    "#,
+                )
+                .bind(op.entity_id)
+                .bind(kind_opt.unwrap_or("anime"))
+                .bind(title_opt.unwrap_or("Sem título"))
+                .bind(user_status_opt.unwrap_or("watching"))
+                .bind(current_season_opt.unwrap_or(1))
+                .bind(current_progress_opt.unwrap_or(0))
+                .bind(progress_unit_opt.unwrap_or("ep"))
+                .bind(rating_opt)
+                .bind(is_pinned_opt.unwrap_or(false))
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(|e| e.to_string())?
+            };
+
+            let mut ev = payload.clone();
+            if let Some(obj) = ev.as_object_mut() {
+                obj.insert("id".to_string(), json!(op.entity_id));
+                obj.insert("version".to_string(), json!(ver));
+            }
+            Ok(OpOutcome::Applied {
+                server_version: ver,
+                event_action: "upsert",
+                event_payload: ev,
+            })
+        }
+        ("media_entry", "delete") => {
+            let ver: Option<i64> = sqlx::query_scalar(
+                "UPDATE media_entries SET deleted_at = now(), version = version + 1, updated_at = now() WHERE id = $1 RETURNING version",
+            )
+            .bind(op.entity_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(OpOutcome::Applied {
+                server_version: ver.unwrap_or(1),
+                event_action: "delete",
+                event_payload: json!({ "id": op.entity_id, "deleted": true }),
+            })
+        }
+        ("media_episode", "mark_watched" | "upsert") => {
+            let watched = payload
+                .get("watched")
                 .and_then(Value::as_bool)
-                .unwrap_or(false);
+                .unwrap_or(true);
+            let ver: Option<i64> = sqlx::query_scalar(
+                r#"
+                UPDATE media_episodes
+                SET watched = $2,
+                    watched_at = CASE WHEN $2 THEN now() ELSE NULL END,
+                    version = version + 1
+                WHERE id = $1
+                RETURNING version
+                "#,
+            )
+            .bind(op.entity_id)
+            .bind(watched)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(OpOutcome::Applied {
+                server_version: ver.unwrap_or(1),
+                event_action: "upsert",
+                event_payload: json!({ "id": op.entity_id, "watched": watched }),
+            })
+        }
+        ("note", "upsert") => {
+            let title_opt = payload.get("title").and_then(Value::as_str);
+            let kind = payload.get("kind").and_then(Value::as_str).unwrap_or("notion");
+            let icon_opt = payload.get("icon").and_then(Value::as_str);
+            let is_pinned_opt = payload.get("is_pinned").and_then(Value::as_bool);
+            let parent_note_id = payload
+                .get("parent_note_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
 
             let ver: i64 = sqlx::query_scalar(
                 r#"
-                INSERT INTO media_entries (id, kind, title, user_status, current_season, current_progress, progress_unit, rating, is_pinned)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                INSERT INTO notes (id, parent_note_id, kind, title, icon, is_pinned)
+                VALUES ($1, $2, $3, $4, $5, $6)
                 ON CONFLICT (id) DO UPDATE SET
-                    title = COALESCE(EXCLUDED.title, media_entries.title),
-                    user_status = EXCLUDED.user_status,
-                    current_season = EXCLUDED.current_season,
-                    current_progress = EXCLUDED.current_progress,
-                    progress_unit = EXCLUDED.progress_unit,
-                    rating = COALESCE(EXCLUDED.rating, media_entries.rating),
-                    is_pinned = EXCLUDED.is_pinned,
-                    version = media_entries.version + 1,
+                    title = COALESCE($7, notes.title),
+                    icon = COALESCE($5, notes.icon),
+                    is_pinned = COALESCE($8, notes.is_pinned),
+                    version = notes.version + 1,
                     updated_at = now(),
                     deleted_at = NULL
                 RETURNING version
                 "#,
             )
             .bind(op.entity_id)
+            .bind(parent_note_id)
             .bind(kind)
-            .bind(title)
-            .bind(user_status)
-            .bind(current_season)
-            .bind(current_progress)
-            .bind(progress_unit)
-            .bind(rating)
-            .bind(is_pinned)
-            .fetch_one(&mut *tx)
+            .bind(title_opt.unwrap_or(""))
+            .bind(icon_opt)
+            .bind(is_pinned_opt.unwrap_or(false))
+            .bind(title_opt)
+            .bind(is_pinned_opt)
+            .fetch_one(&mut **tx)
             .await
             .map_err(|e| e.to_string())?;
 
-            (ver, "upsert", payload.clone())
+            Ok(OpOutcome::Applied {
+                server_version: ver,
+                event_action: "upsert",
+                event_payload: payload.clone(),
+            })
+        }
+        ("note", "delete") => {
+            let ver: Option<i64> = sqlx::query_scalar(
+                "UPDATE notes SET deleted_at = now(), version = version + 1, updated_at = now() WHERE id = $1 RETURNING version",
+            )
+            .bind(op.entity_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(OpOutcome::Applied {
+                server_version: ver.unwrap_or(1),
+                event_action: "delete",
+                event_payload: json!({ "id": op.entity_id, "deleted": true }),
+            })
         }
         ("note_block", "upsert") => {
             let current_ver: Option<i64> =
                 sqlx::query_scalar("SELECT version FROM note_blocks WHERE id = $1 FOR UPDATE")
                     .bind(op.entity_id)
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await
                     .map_err(|e| e.to_string())?;
 
             if let (Some(curr), Some(base)) = (current_ver, op.base_version) {
                 if curr != base {
-                    tx.rollback().await.ok();
-                    return Ok(SyncOpResult {
-                        op_id: op.op_id,
-                        status: OpApplyStatus::Conflict,
-                        server_seq: None,
-                        server_version: Some(curr),
-                        message: Some(format!(
+                    return Ok(OpOutcome::Conflict {
+                        current_version: curr,
+                        message: format!(
                             "Conflito em note_block (base={base}, atual={curr}): cliente deve criar conflict copy"
-                        )),
+                        ),
                     });
                 }
             }
@@ -377,18 +703,12 @@ async fn execute_entity_op(
                 .get("parent_block_id")
                 .and_then(Value::as_str)
                 .and_then(|s| Uuid::parse_str(s).ok());
-            let sort_key = payload
-                .get("sort_key")
-                .and_then(Value::as_str)
-                .unwrap_or("a0");
+            let sort_key = payload.get("sort_key").and_then(Value::as_str).unwrap_or("a0");
             let block_type = payload
                 .get("block_type")
                 .and_then(Value::as_str)
                 .unwrap_or("paragraph");
-            let content = payload
-                .get("content")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
+            let content = payload.get("content").cloned().unwrap_or_else(|| json!({}));
 
             let ver: i64 = sqlx::query_scalar(
                 r#"
@@ -402,6 +722,7 @@ async fn execute_entity_op(
                     version = note_blocks.version + 1,
                     updated_at = now(),
                     deleted_at = NULL
+                WHERE note_blocks.note_id = $2
                 RETURNING version
                 "#,
             )
@@ -411,76 +732,151 @@ async fn execute_entity_op(
             .bind(sort_key)
             .bind(block_type)
             .bind(&content)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(|e| e.to_string())?;
 
-            (ver, "upsert", payload.clone())
+            // Atualiza plain_text da nota pai (aciona trigger para search_documents!)
+            let _ = sqlx::query(
+                r#"
+                UPDATE notes
+                SET plain_text = COALESCE((
+                    SELECT string_agg(COALESCE(content->>'text', ''), E'\n' ORDER BY sort_key ASC, id ASC)
+                    FROM note_blocks
+                    WHERE note_id = $1 AND deleted_at IS NULL
+                ), ''),
+                updated_at = now()
+                WHERE id = $1
+                "#,
+            )
+            .bind(note_id)
+            .execute(&mut **tx)
+            .await;
+
+            Ok(OpOutcome::Applied {
+                server_version: ver,
+                event_action: "upsert",
+                event_payload: payload.clone(),
+            })
         }
-        (other_entity, other_action) => {
-            return Err(format!(
-                "Tipo/ação de operação não suportado: {other_entity}.{other_action}"
-            ));
+        ("note_block", "delete") => {
+            let ver: Option<i64> = sqlx::query_scalar(
+                "UPDATE note_blocks SET deleted_at = now(), version = version + 1, updated_at = now() WHERE id = $1 RETURNING version",
+            )
+            .bind(op.entity_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(OpOutcome::Applied {
+                server_version: ver.unwrap_or(1),
+                event_action: "delete",
+                event_payload: json!({ "id": op.entity_id, "deleted": true }),
+            })
         }
-    };
+        ("property_definition", "upsert") => {
+            let name = payload
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "Campo 'name' obrigatório em property_definition".to_string())?;
+            let prop_type = payload
+                .get("prop_type")
+                .and_then(Value::as_str)
+                .unwrap_or("text");
+            let scope_node_id = payload
+                .get("scope_node_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            let inherit = payload
+                .get("inherit_to_subfolders")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let config = payload.get("config").cloned().unwrap_or_else(|| json!({}));
+            let sort_order = payload
+                .get("sort_order")
+                .and_then(Value::as_i64)
+                .unwrap_or(0) as i32;
 
-    let seq = append_sync_event(
-        &mut tx,
-        &op.entity_type,
-        op.entity_id,
-        event_action,
-        SERVER_OP_SCHEMA_VERSION,
-        event_payload,
-        Some(device_id),
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+            let ver: i64 = sqlx::query_scalar(
+                r#"
+                INSERT INTO property_definitions (id, scope_node_id, inherit_to_subfolders, name, prop_type, config, sort_order)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                ON CONFLICT (id) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    inherit_to_subfolders = EXCLUDED.inherit_to_subfolders,
+                    config = EXCLUDED.config,
+                    sort_order = EXCLUDED.sort_order,
+                    version = property_definitions.version + 1,
+                    updated_at = now(),
+                    deleted_at = NULL
+                RETURNING version
+                "#,
+            )
+            .bind(op.entity_id)
+            .bind(scope_node_id)
+            .bind(inherit)
+            .bind(name)
+            .bind(prop_type)
+            .bind(&config)
+            .bind(sort_order)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
 
-    sqlx::query(
-        "INSERT INTO applied_ops (op_id, device_id, server_seq, status) VALUES ($1, $2, $3, 'applied')",
-    )
-    .bind(op.op_id)
-    .bind(device_id)
-    .bind(seq)
-    .execute(&mut *tx)
-    .await
-    .map_err(|e| e.to_string())?;
+            Ok(OpOutcome::Applied {
+                server_version: ver,
+                event_action: "upsert",
+                event_payload: payload.clone(),
+            })
+        }
+        ("entity_link", "upsert") => {
+            let source_type = payload
+                .get("source_type")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "source_type ausente".to_string())?;
+            let source_id = payload
+                .get("source_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .ok_or_else(|| "source_id ausente".to_string())?;
+            let target_type = payload
+                .get("target_type")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "target_type ausente".to_string())?;
+            let target_id = payload
+                .get("target_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .ok_or_else(|| "target_id ausente".to_string())?;
+            let relation_type = payload
+                .get("relation_type")
+                .and_then(Value::as_str)
+                .unwrap_or("references");
 
-    tx.commit().await.map_err(|e| e.to_string())?;
+            sqlx::query(
+                r#"
+                INSERT INTO entity_links (id, source_type, source_id, target_type, target_id, relation_type)
+                VALUES ($1, $2, $3, $4, $5, $6)
+                ON CONFLICT (id) DO UPDATE SET deleted_at = NULL
+                "#,
+            )
+            .bind(op.entity_id)
+            .bind(source_type)
+            .bind(source_id)
+            .bind(target_type)
+            .bind(target_id)
+            .bind(relation_type)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
 
-    Ok(SyncOpResult {
-        op_id: op.op_id,
-        status: OpApplyStatus::Applied,
-        server_seq: Some(seq),
-        server_version: Some(server_version),
-        message: None,
-    })
-}
-
-async fn quarantine_op(
-    state: &AppState,
-    device_id: Uuid,
-    op: &OutboxOp,
-    reason: &str,
-) -> AppResult<()> {
-    let raw = serde_json::to_value(op).unwrap_or_else(|_| json!({}));
-    sqlx::query(
-        r#"
-        INSERT INTO sync_quarantine (id, op_id, device_id, entity_type, entity_id, schema_version, raw_op, error_reason)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-        "#,
-    )
-    .bind(Uuid::now_v7())
-    .bind(op.op_id)
-    .bind(device_id)
-    .bind(&op.entity_type)
-    .bind(op.entity_id)
-    .bind(op.schema_version)
-    .bind(raw)
-    .bind(reason)
-    .execute(&state.pool)
-    .await?;
-
-    tracing::warn!(op_id = %op.op_id, entity_type = %op.entity_type, reason, "Operação offline enviada para sync_quarantine");
-    Ok(())
+            Ok(OpOutcome::Applied {
+                server_version: 1,
+                event_action: "upsert",
+                event_payload: payload.clone(),
+            })
+        }
+        (other_entity, other_action) => Err(format!(
+            "Tipo/ação de operação não suportado: {other_entity}.{other_action}"
+        )),
+    }
 }

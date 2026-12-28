@@ -1,4 +1,8 @@
+use axum::body::Body;
 use axum::extract::{Path, Query, State};
+use axum::http::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{DateTime, NaiveDate, Utc};
 use cloud_core::SERVER_OP_SCHEMA_VERSION;
@@ -118,7 +122,7 @@ fn default_unit() -> String {
 }
 
 /// Busca ao vivo no MyAnimeList (via Jikan v4 com rate limit global) ou TMDB v3 (pt-BR),
-/// com cache local no PostgreSQL (`catalog_cache`) para evitar 429 e acelerar buscas repetidas.
+/// com cache local no PostgreSQL (`catalog_cache`).
 pub async fn search_catalog(
     State(state): State<AppState>,
     _auth: AuthUser,
@@ -131,7 +135,8 @@ pub async fn search_catalog(
         ));
     }
 
-    let cache_key = format!("{}:{}", query.kind.to_lowercase(), q.to_lowercase());
+    let kind_norm = query.kind.trim().to_lowercase();
+    let cache_key = format!("{kind_norm}:{}", q.to_lowercase());
     let cached: Option<Value> = sqlx::query_scalar(
         "SELECT payload FROM catalog_cache WHERE cache_key = $1 AND expires_at > now()",
     )
@@ -145,7 +150,7 @@ pub async fn search_catalog(
         }
     }
 
-    let (provider, items) = match query.kind.as_str() {
+    let (provider, items) = match kind_norm.as_str() {
         "anime" => ("mal", search_jikan(&state, "anime", q).await?),
         "manga" => ("mal", search_jikan(&state, "manga", q).await?),
         "movie" => ("tmdb", search_tmdb(&state, "movie", q).await?),
@@ -333,6 +338,38 @@ async fn search_tmdb(
     Ok(out)
 }
 
+/// Serve a capa WebP cacheada localmente em `/mnt/storage/thumbnails/catalog/{entry_id}.webp`.
+pub async fn get_catalog_cover(
+    State(state): State<AppState>,
+    _auth: AuthUser,
+    Path(entry_id): Path<Uuid>,
+) -> AppResult<Response> {
+    let path = state
+        .config
+        .storage_root
+        .join("thumbnails")
+        .join("catalog")
+        .join(format!("{entry_id}.webp"));
+
+    let raw = match tokio::fs::read(&path).await {
+        Ok(b) => b,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(AppError::NotFound("Capa ainda não baixada".to_string()));
+        }
+        Err(err) => return Err(AppError::Io(err)),
+    };
+
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("image/webp"));
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(raw.len()));
+    headers.insert(
+        CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=86400"),
+    );
+
+    Ok((StatusCode::OK, headers, Body::from(raw)).into_response())
+}
+
 pub async fn list_entries(
     State(state): State<AppState>,
     _auth: AuthUser,
@@ -354,8 +391,6 @@ pub async fn list_entries(
     Ok(Json(entries))
 }
 
-/// Adiciona uma obra à biblioteca local e enfileira job assíncrono para baixar a capa
-/// + lista completa de temporadas/episódios sem travar a requisição HTTP.
 pub async fn create_entry(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -392,8 +427,8 @@ pub async fn create_entry(
     .fetch_one(&mut *tx)
     .await?;
 
-    // Se veio de MAL ou TMDB (ou trouxe cover_url), baixa episódios e capa via media_jobs
-    if req.external_id.is_some() || req.cover_url.is_some() {
+    let enqueue_catalog = req.external_id.is_some() || req.cover_url.is_some();
+    if enqueue_catalog {
         sqlx::query(
             "INSERT INTO media_jobs (id, job_type, payload, priority) VALUES ($1, 'sync_catalog_details', $2, 70)",
         )
@@ -421,6 +456,9 @@ pub async fn create_entry(
     .await?;
 
     tx.commit().await?;
+    if enqueue_catalog {
+        state.notify_catalog_worker();
+    }
     Ok(Json(entry))
 }
 

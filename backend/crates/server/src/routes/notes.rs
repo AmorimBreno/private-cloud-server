@@ -222,6 +222,7 @@ pub async fn upsert_block(
             version = note_blocks.version + 1,
             updated_at = now(),
             deleted_at = NULL
+        WHERE note_blocks.note_id = $2
         RETURNING id, note_id, parent_block_id, sort_key, block_type, content, version, updated_at
         "#,
     )
@@ -231,7 +232,25 @@ pub async fn upsert_block(
     .bind(&req.sort_key)
     .bind(&req.block_type)
     .bind(&req.content)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::Conflict("Bloco pertence a outra nota".to_string()))?;
+
+    // Atualiza plain_text da nota pai (disparando trigger para search_documents!)
+    sqlx::query(
+        r#"
+        UPDATE notes
+        SET plain_text = COALESCE((
+            SELECT string_agg(COALESCE(content->>'text', ''), E'\n' ORDER BY sort_key ASC, id ASC)
+            FROM note_blocks
+            WHERE note_id = $1 AND deleted_at IS NULL
+        ), ''),
+        updated_at = now()
+        WHERE id = $1
+        "#,
+    )
+    .bind(note_id)
+    .execute(&mut *tx)
     .await?;
 
     append_sync_event(
@@ -289,7 +308,7 @@ pub async fn create_link(
     Ok(Json(link))
 }
 
-/// Retorna tanto links saindo quanto backlinks chegando à entidade (ex.: "Mencionado nas anotações...").
+/// Retorna tanto links saindo quanto backlinks chegando à entidade.
 pub async fn list_links(
     State(state): State<AppState>,
     _auth: AuthUser,

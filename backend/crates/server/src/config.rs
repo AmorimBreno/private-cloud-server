@@ -12,6 +12,7 @@ pub struct Config {
     pub storage_root: PathBuf,
     pub jwt_secret: String,
     pub tus_hook_secret: Option<String>,
+    pub cors_allowed_origins: Vec<String>,
     pub media_worker_concurrency: usize,
     pub require_storage_sentinel: bool,
     pub app_min_compatible_version: String,
@@ -44,6 +45,13 @@ impl Config {
         let tus_hook_secret = env::var("TUS_HOOK_SECRET")
             .ok()
             .filter(|v| !v.trim().is_empty());
+
+        let cors_allowed_origins = env::var("CORS_ALLOWED_ORIGINS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
 
         let media_worker_concurrency = env::var("MEDIA_WORKER_CONCURRENCY")
             .unwrap_or_else(|_| "2".to_string())
@@ -78,6 +86,7 @@ impl Config {
             storage_root,
             jwt_secret,
             tus_hook_secret,
+            cors_allowed_origins,
             media_worker_concurrency,
             require_storage_sentinel,
             app_min_compatible_version,

@@ -4,7 +4,11 @@ services:
     image: caddy:2.8.4-alpine
     container_name: cloud_caddy
     restart: unless-stopped
+    init: true
+    cpus: "0.5"
     mem_limit: 128m
+    environment:
+      TUS_HOOK_SECRET: ${TUS_HOOK_SECRET:-}
     ports:
       - "127.0.0.1:${PROXY_PORT:-8080}:8080"
     volumes:
@@ -24,14 +28,62 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # Banco de dados único (Debian Bookworm para estabilidade de collation e compatibilidade pgvector).
+  # Banco de dados único (Debian Bookworm + tuning cirúrgico para 512 MB RAM em SSD interno).
   # Os dados DEVEM residir no SSD interno do notebook (nunca em HD externo USB).
   postgres:
     image: postgres:16.6-bookworm
     container_name: cloud_postgres
     restart: unless-stopped
-    shm_size: 256m
+    cpus: "1.5"
+    shm_size: 192m
     mem_limit: 512m
+    stop_grace_period: 60s
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=30"
+      - "-c"
+      - "shared_buffers=128MB"
+      - "-c"
+      - "effective_cache_size=384MB"
+      - "-c"
+      - "work_mem=4MB"
+      - "-c"
+      - "maintenance_work_mem=64MB"
+      - "-c"
+      - "autovacuum_work_mem=32MB"
+      - "-c"
+      - "random_page_cost=1.1"
+      - "-c"
+      - "effective_io_concurrency=200"
+      - "-c"
+      - "wal_compression=lz4"
+      - "-c"
+      - "default_toast_compression=lz4"
+      - "-c"
+      - "checkpoint_timeout=15min"
+      - "-c"
+      - "checkpoint_completion_target=0.9"
+      - "-c"
+      - "min_wal_size=128MB"
+      - "-c"
+      - "max_wal_size=512MB"
+      - "-c"
+      - "jit=off"
+      - "-c"
+      - "max_parallel_workers_per_gather=1"
+      - "-c"
+      - "max_parallel_workers=2"
+      - "-c"
+      - "autovacuum_max_workers=2"
+      - "-c"
+      - "autovacuum_naptime=30s"
+      - "-c"
+      - "autovacuum_vacuum_cost_limit=400"
+      - "-c"
+      - "idle_in_transaction_session_timeout=60s"
+      - "-c"
+      - "log_min_duration_statement=500ms"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-cloud_storage}
       POSTGRES_USER: ${POSTGRES_USER:-cloud_admin}
@@ -54,11 +106,15 @@ services:
         max-file: "3"
 
   # Servidor de uploads resumíveis (protocolo tus) integrado à API Rust via HTTP hooks.
+  # Segredo do webhook NUNCA fica na querystring: é injetado pelo Caddy em X-Tus-Hook-Secret.
   tusd:
     image: tusproject/tusd:v2.8.0
     container_name: cloud_tusd
     restart: unless-stopped
+    init: true
+    cpus: "1.0"
     mem_limit: 256m
+    stop_grace_period: 30s
     user: "${PUID:-1000}:${PGID:-1000}"
     command:
       - "-upload-dir=/srv/tusd-data"
@@ -67,9 +123,10 @@ services:
       - "-host=0.0.0.0"
       - "-port=1080"
       - "-max-size=${TUS_MAX_SIZE:-10737418240}"
-      - "-hooks-http=http://api:3000/internal/tus-hooks?secret=${TUS_HOOK_SECRET:-}"
+      - "-network-timeout=120s"
+      - "-hooks-http=http://api:3000/internal/tus-hooks"
       - "-hooks-enabled-events=pre-create,post-finish"
-      - "-hooks-http-forward-headers=Authorization,X-Device-Id"
+      - "-hooks-http-forward-headers=Authorization,X-Device-Id,X-Tus-Hook-Secret"
     volumes:
       - ${STORAGE_ROOT:-/mnt/storage}/uploads:/srv/tusd-data
     depends_on:
@@ -84,6 +141,7 @@ services:
         max-file: "3"
 
   # Backend API + Worker de Mídia em Rust (Axum + SQLx + Tokio).
+  # /tmp montado em tmpfs (RAM) para eliminar escrita de temporários de mídia no HD USB / SSD.
   api:
     image: ${API_IMAGE:-private-cloud-server-api}:${API_IMAGE_TAG:-local}
     build:
@@ -91,8 +149,14 @@ services:
       dockerfile: backend/Dockerfile
     container_name: cloud_api
     restart: unless-stopped
+    init: true
+    cpus: "2.0"
+    pids_limit: 256
     mem_limit: 1024m
+    stop_grace_period: 30s
     user: "${PUID:-1000}:${PGID:-1000}"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=192m,mode=1777
     environment:
       BIND_ADDR: 0.0.0.0:3000
       PGHOST: postgres
@@ -103,12 +167,13 @@ services:
       STORAGE_ROOT: /mnt/storage
       JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no arquivo .env}
       TUS_HOOK_SECRET: ${TUS_HOOK_SECRET:-}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       MEDIA_WORKER_CONCURRENCY: ${MEDIA_WORKER_CONCURRENCY:-2}
       REQUIRE_STORAGE_SENTINEL: ${REQUIRE_STORAGE_SENTINEL:-true}
       APP_MIN_COMPATIBLE_VERSION: ${APP_MIN_COMPATIBLE_VERSION:-0.1.0}
       TMDB_API_KEY: ${TMDB_API_KEY:-}
       JIKAN_RATE_LIMIT_RPS: ${JIKAN_RATE_LIMIT_RPS:-1}
-      RUST_LOG: ${RUST_LOG:-info,cloud_server=debug}
+      RUST_LOG: ${RUST_LOG:-info,cloud_server=info}
       TZ: ${TZ:-America/Sao_Paulo}
     volumes:
       - ${STORAGE_ROOT:-/mnt/storage}:/mnt/storage

@@ -74,7 +74,10 @@ mkdir -p \
   /mnt/disks \
   /mnt/storage
 
-chown -R "${TARGET_UID}:${TARGET_GID}" /var/lib/cloud-storage/caddy /mnt/storage
+chown -R "${TARGET_UID}:${TARGET_GID}" /var/lib/cloud-storage/caddy
+if ! mountpoint -q /mnt/storage && ! lsattr -d /mnt/storage 2>/dev/null | awk '{print $1}' | grep -q 'i'; then
+  chown "${TARGET_UID}:${TARGET_GID}" /mnt/storage
+fi
 
 echo "==> [4/6] Verificando Docker Engine + Compose e blindando bind padrão..."
 if ! command -v docker >/dev/null 2>&1; then
@@ -125,7 +128,7 @@ fi
 echo "==> [6/6] Configurando firewall UFW (apenas SSH + Tailscale)..."
 ufw default deny incoming
 ufw default allow outgoing
-ufw allow 22/tcp comment 'SSH'
+ufw limit 22/tcp comment 'SSH rate-limited'
 ufw allow in on tailscale0 comment 'Tailscale private network'
 ufw --force enable
 

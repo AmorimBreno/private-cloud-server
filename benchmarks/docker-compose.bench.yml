@@ -1,0 +1,54 @@
+# ==============================================================================
+# Override Docker Compose para Bateria de Benchmarks Realista
+# Simula:
+#   - Servidor Receptor com limites do notebook Debian (PG 512m, API 1024m, tusd 256m, Caddy 128m)
+#   - Cliente enxuto de carga com POUCA RAM (256m / 1.0 vCPU) na mesma rede Docker
+# ==============================================================================
+services:
+  caddy:
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - ../infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - bench_caddy_data:/data
+      - bench_caddy_config:/config
+
+  postgres:
+    volumes:
+      - bench_pg_data:/var/lib/postgresql/data
+
+  tusd:
+    user: "0:0"
+    volumes:
+      - ../benchmarks/.bench-data/storage/uploads:/srv/tusd-data
+
+  api:
+    user: "0:0"
+    volumes:
+      - ../benchmarks/.bench-data/storage:/mnt/storage
+
+  # Instância cliente dedicada com pouca RAM (256 MB) para disparar todos os testes
+  bench_client:
+    image: python:3.12-slim
+    container_name: cloud_bench_client
+    mem_limit: 256m
+    cpus: "1.0"
+    command: ["sleep", "infinity"]
+    environment:
+      API_BASE_URL: http://caddy:8080
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ../benchmarks:/benchmarks:ro
+      - ../benchmarks/.bench-data/artifacts:/bench-artifacts
+    depends_on:
+      caddy:
+        condition: service_started
+      api:
+        condition: service_healthy
+    networks:
+      - cloud_net
+
+volumes:
+  bench_caddy_data:
+  bench_caddy_config:
+  bench_pg_data:

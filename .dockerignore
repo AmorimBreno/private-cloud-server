@@ -1,0 +1,10 @@
+.git
+.github
+docs
+benchmarks
+infra/.env
+backend/target
+data
+*.dump
+*.sql.gz
+*.log

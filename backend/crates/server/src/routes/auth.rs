@@ -6,11 +6,13 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::auth::{
-    generate_refresh_token, hash_password, hash_refresh_token, issue_access_token, verify_password,
-    AuthUser, ACCESS_TOKEN_TTL_MINUTES,
+    generate_refresh_token, hash_password_async, hash_refresh_token, issue_access_token,
+    verify_password_async, AuthUser, ACCESS_TOKEN_TTL_MINUTES,
 };
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
+
+const OWNER_SETUP_ADVISORY_KEY: i64 = 7_391_827_361_928_379;
 
 #[derive(Debug, Deserialize)]
 pub struct SetupRequest {
@@ -73,12 +75,12 @@ fn validate_platform(platform: &str) -> AppResult<&str> {
     }
 }
 
-/// Cria o único usuário dono do servidor (bloqueado após a primeira criação).
+/// Cria o único usuário dono do servidor (protegido contra TOCTOU via advisory lock).
 pub async fn setup_owner(
     State(state): State<AppState>,
     Json(req): Json<SetupRequest>,
 ) -> AppResult<Json<AuthTokenResponse>> {
-    let username = req.username.trim();
+    let username = req.username.trim().to_string();
     if username.len() < 3 {
         return Err(AppError::BadRequest(
             "Nome de usuário deve ter pelo menos 3 caracteres".to_string(),
@@ -86,8 +88,20 @@ pub async fn setup_owner(
     }
     validate_platform(&req.platform)?;
 
+    // Calcula Argon2id em spawn_blocking ANTES de adquirir o lock da transação
+    let password_hash = hash_password_async(req.password).await?;
+    let user_id = Uuid::now_v7();
+    let device_id = Uuid::now_v7();
+    let (refresh_raw, refresh_hash) = generate_refresh_token();
+
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(OWNER_SETUP_ADVISORY_KEY)
+        .execute(&mut *tx)
+        .await?;
+
     let existing_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
-        .fetch_one(&state.pool)
+        .fetch_one(&mut *tx)
         .await?;
     if existing_count > 0 {
         return Err(AppError::Conflict(
@@ -95,15 +109,9 @@ pub async fn setup_owner(
         ));
     }
 
-    let password_hash = hash_password(&req.password)?;
-    let user_id = Uuid::now_v7();
-    let device_id = Uuid::now_v7();
-    let (refresh_raw, refresh_hash) = generate_refresh_token();
-
-    let mut tx = state.pool.begin().await?;
     sqlx::query("INSERT INTO users (id, username, password_hash) VALUES ($1, $2, $3)")
         .bind(user_id)
-        .bind(username)
+        .bind(&username)
         .bind(&password_hash)
         .execute(&mut *tx)
         .await?;
@@ -124,7 +132,8 @@ pub async fn setup_owner(
     .await?;
     tx.commit().await?;
 
-    let access_token = issue_access_token(user_id, device_id, &state.config.jwt_secret)?;
+    state.set_cached_device(device_id, user_id, true).await;
+    let access_token = issue_access_token(user_id, device_id, &state.jwt_encoding_key)?;
 
     Ok(Json(AuthTokenResponse {
         access_token,
@@ -151,14 +160,14 @@ pub async fn login(
     let (user_id, password_hash) = user
         .ok_or_else(|| AppError::Unauthorized("Credenciais inválidas".to_string()))?;
 
-    if !verify_password(&req.password, &password_hash)? {
+    if !verify_password_async(req.password, password_hash).await? {
         return Err(AppError::Unauthorized("Credenciais inválidas".to_string()));
     }
 
     let (refresh_raw, refresh_hash) = generate_refresh_token();
     let device_id = req.device_id.unwrap_or_else(Uuid::now_v7);
 
-    sqlx::query(
+    let affected = sqlx::query(
         r#"
         INSERT INTO devices (id, user_id, name, platform, app_version, refresh_token_hash, revoked_at, last_seen_at)
         VALUES ($1, $2, $3, $4, $5, $6, NULL, now())
@@ -179,9 +188,17 @@ pub async fn login(
     .bind(&req.app_version)
     .bind(&refresh_hash)
     .execute(&state.pool)
-    .await?;
+    .await?
+    .rows_affected();
 
-    let access_token = issue_access_token(user_id, device_id, &state.config.jwt_secret)?;
+    if affected == 0 {
+        return Err(AppError::Conflict(
+            "device_id pertence a outro usuário".to_string(),
+        ));
+    }
+
+    state.set_cached_device(device_id, user_id, true).await;
+    let access_token = issue_access_token(user_id, device_id, &state.jwt_encoding_key)?;
 
     Ok(Json(AuthTokenResponse {
         access_token,
@@ -220,7 +237,8 @@ pub async fn refresh(
     let (device_id, user_id) = updated
         .ok_or_else(|| AppError::Unauthorized("Refresh token inválido ou revogado".to_string()))?;
 
-    let access_token = issue_access_token(user_id, device_id, &state.config.jwt_secret)?;
+    state.set_cached_device(device_id, user_id, true).await;
+    let access_token = issue_access_token(user_id, device_id, &state.jwt_encoding_key)?;
 
     Ok(Json(AuthTokenResponse {
         access_token,
@@ -232,13 +250,17 @@ pub async fn refresh(
     }))
 }
 
-pub async fn logout(State(state): State<AppState>, auth: AuthUser) -> AppResult<Json<serde_json::Value>> {
+pub async fn logout(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> AppResult<Json<serde_json::Value>> {
     sqlx::query("UPDATE devices SET revoked_at = now() WHERE id = $1 AND user_id = $2")
         .bind(auth.device_id)
         .bind(auth.user_id)
         .execute(&state.pool)
         .await?;
 
+    state.invalidate_cached_device(auth.device_id).await;
     Ok(Json(serde_json::json!({ "status": "revoked" })))
 }
 
@@ -275,8 +297,13 @@ pub async fn revoke_device(
     .await?;
 
     if result.rows_affected() == 0 {
-        return Err(AppError::NotFound("Dispositivo não encontrado ou já revogado".to_string()));
+        return Err(AppError::NotFound(
+            "Dispositivo não encontrado ou já revogado".to_string(),
+        ));
     }
 
-    Ok(Json(serde_json::json!({ "revoked_device_id": target_device_id })))
+    state.invalidate_cached_device(target_device_id).await;
+    Ok(Json(
+        serde_json::json!({ "revoked_device_id": target_device_id }),
+    ))
 }

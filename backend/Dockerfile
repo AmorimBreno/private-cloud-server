@@ -6,7 +6,7 @@ FROM lukemathwalker/cargo-chef:latest-rust-1-bookworm AS chef
 WORKDIR /app
 
 FROM chef AS planner
-COPY backend/Cargo.toml ./Cargo.toml
+COPY backend/Cargo.toml backend/Cargo.lock ./
 COPY backend/crates ./crates
 RUN cargo chef prepare --recipe-path recipe.json
 
@@ -14,7 +14,7 @@ FROM chef AS builder
 COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release --recipe-path recipe.json
 
-COPY backend/Cargo.toml ./Cargo.toml
+COPY backend/Cargo.toml backend/Cargo.lock ./
 COPY backend/crates ./crates
 RUN cargo build --release --bin cloud-server
 

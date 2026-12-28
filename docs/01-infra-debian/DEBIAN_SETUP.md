@@ -85,8 +85,8 @@ Edite `sudo nano /etc/fstab` e adicione ao final (substituindo pelos **UUIDs rea
 UUID=COLE-O-UUID-DO-HD1  /mnt/disks/hd1  ext4  defaults,noatime,nofail,x-systemd.device-timeout=10  0  2
 UUID=COLE-O-UUID-DO-HD2  /mnt/disks/hd2  ext4  defaults,noatime,nofail,x-systemd.device-timeout=10  0  2
 
-# Pool unificado via MergerFS (cache.files=partial preserva suporte a mmap)
-/mnt/disks/hd*  /mnt/storage  fuse.mergerfs  allow_other,use_ino,cache.files=partial,dropcacheonclose=true,func.getattr=newest,category.create=mfs,minfreespace=20G,moveonenospc=true,nofail,x-systemd.requires-mounts-for=/mnt/disks/hd1  0  0
+# Pool unificado via MergerFS (cache.files=partial preserva suporte a mmap; depende de hd1 e hd2 sem travar se 1 faltar)
+/mnt/disks/hd1:/mnt/disks/hd2  /mnt/storage  fuse.mergerfs  allow_other,use_ino,cache.files=partial,dropcacheonclose=true,func.getattr=newest,category.create=mfs,minfreespace=20G,moveonenospc=true,nofail,fsname=mergerfs,x-systemd.after=mnt-disks-hd1.mount,x-systemd.after=mnt-disks-hd2.mount  0  0
 ```
 
 ### 2.4. Garantir que o Docker só suba depois de `/mnt/storage` montar

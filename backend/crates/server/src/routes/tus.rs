@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::Json;
 use chrono::Utc;
 use cloud_core::SERVER_OP_SCHEMA_VERSION;
@@ -11,7 +11,7 @@ use tokio::fs;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-use crate::auth::verify_access_token;
+use crate::auth::{is_device_active, verify_access_token};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::sync_log::append_sync_event;
@@ -54,6 +54,14 @@ pub struct TusHookResponse {
     pub reject_upload: Option<bool>,
     #[serde(rename = "HTTPResponse", skip_serializing_if = "Option::is_none")]
     pub http_response: Option<TusHttpResponse>,
+    #[serde(rename = "ChangeFileInfo", skip_serializing_if = "Option::is_none")]
+    pub change_file_info: Option<TusChangeFileInfo>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TusChangeFileInfo {
+    #[serde(rename = "MetaData")]
+    pub metadata: HashMap<String, String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -79,35 +87,33 @@ fn reject(status_code: u16, msg: &str) -> Json<TusHookResponse> {
             body: json!({ "error": "upload_rejected", "message": msg }).to_string(),
             headers,
         }),
+        change_file_info: None,
     })
 }
 
-fn extract_bearer(headers: &HashMap<String, Vec<String>>) -> Option<&str> {
+fn extract_header<'a>(headers: &'a HashMap<String, Vec<String>>, name: &str) -> Option<&'a str> {
     headers
         .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
         .and_then(|(_, vals)| vals.first())
-        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(String::as_str)
 }
 
-#[derive(Debug, Deserialize)]
-pub struct TusHookQuery {
-    pub secret: Option<String>,
+fn extract_bearer(headers: &HashMap<String, Vec<String>>) -> Option<&str> {
+    extract_header(headers, "authorization").and_then(|v| v.strip_prefix("Bearer "))
 }
 
-/// Webhook interno chamado pelo container `tusd` (rede Docker isolada).
-/// - `pre-create`: valida segredo interno (se configurado), JWT, dispositivo ativo, nome e pasta destino.
-/// - `post-finish`: move rapidamente para `storage_key` imutável (com fallback EXDEV),
-///   remove `<id>.info` residual, registra `nodes` como `pending` e enfileira `media_jobs`.
+/// Webhook interno chamado pelo `tusd` (rede Docker isolada).
+/// Valida `X-Tus-Hook-Secret` injetado pelo Caddy (zero segredo na querystring ou `ps aux`).
 pub async fn handle_tus_hook(
     State(state): State<AppState>,
-    Query(query): Query<TusHookQuery>,
     Json(req): Json<TusHookRequest>,
 ) -> AppResult<Json<TusHookResponse>> {
     if let Some(expected_secret) = state.config.tus_hook_secret.as_deref() {
-        if query.secret.as_deref() != Some(expected_secret) {
+        let provided = extract_header(&req.event.http_request.header, "x-tus-hook-secret");
+        if provided != Some(expected_secret) {
             return Err(AppError::Unauthorized(
-                "Segredo de webhook tus inválido".to_string(),
+                "Cabeçalho X-Tus-Hook-Secret inválido ou ausente".to_string(),
             ));
         }
     }
@@ -124,20 +130,12 @@ async fn handle_pre_create(state: &AppState, event: &TusEvent) -> AppResult<Json
         return Ok(reject(401, "Token Authorization ausente no upload tus"));
     };
 
-    let claims = match verify_access_token(token, &state.config.jwt_secret) {
+    let claims = match verify_access_token(token, &state.jwt_decoding_key) {
         Ok(c) => c,
         Err(_) => return Ok(reject(401, "Token JWT inválido ou expirado")),
     };
 
-    let device_active: Option<bool> = sqlx::query_scalar(
-        "SELECT revoked_at IS NULL FROM devices WHERE id = $1 AND user_id = $2",
-    )
-    .bind(claims.device_id)
-    .bind(claims.sub)
-    .fetch_optional(&state.pool)
-    .await?;
-
-    if device_active != Some(true) {
+    if !is_device_active(state, claims.device_id, claims.sub).await? {
         return Ok(reject(401, "Dispositivo revogado"));
     }
 
@@ -151,7 +149,12 @@ async fn handle_pre_create(state: &AppState, event: &TusEvent) -> AppResult<Json
         return Ok(reject(400, "Metadado 'filename' obrigatório no upload tus"));
     }
 
-    if let Some(pid_str) = event.upload.metadata.get("parent_id").filter(|s| !s.is_empty()) {
+    if let Some(pid_str) = event
+        .upload
+        .metadata
+        .get("parent_id")
+        .filter(|s| !s.is_empty())
+    {
         let Ok(pid) = Uuid::parse_str(pid_str) else {
             return Ok(reject(400, "Metadado 'parent_id' não é um UUID válido"));
         };
@@ -166,7 +169,18 @@ async fn handle_pre_create(state: &AppState, event: &TusEvent) -> AppResult<Json
         }
     }
 
-    Ok(Json(TusHookResponse::default()))
+    // Carimba `_auth_device_id` validado pelo servidor nos metadados do upload:
+    // mesmo se o upload durar > 15 min (expirando o JWT), o `post-finish` preserva o device_id!
+    let mut updated_meta = event.upload.metadata.clone();
+    updated_meta.insert("_auth_device_id".to_string(), claims.device_id.to_string());
+
+    Ok(Json(TusHookResponse {
+        reject_upload: None,
+        http_response: None,
+        change_file_info: Some(TusChangeFileInfo {
+            metadata: updated_meta,
+        }),
+    }))
 }
 
 async fn handle_post_finish(
@@ -229,13 +243,20 @@ async fn handle_post_finish(
         .map(|v| matches!(v.as_str(), "1" | "true" | "yes"))
         .unwrap_or(false);
 
-    let device_id = extract_bearer(&event.http_request.header)
-        .and_then(|t| verify_access_token(t, &state.config.jwt_secret).ok())
-        .map(|c| c.device_id);
+    // Lê primeiro o device_id carimbado no pre-create (sobrevive a uploads > 15 min)
+    let device_id = event
+        .upload
+        .metadata
+        .get("_auth_device_id")
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .or_else(|| {
+            extract_bearer(&event.http_request.header)
+                .and_then(|t| verify_access_token(t, &state.jwt_decoding_key).ok())
+                .map(|c| c.device_id)
+        });
 
-    // Layout físico imutável e legível no HD: files/YYYY/MM/<node_uuid>_<slug>.<ext>
     let now = Utc::now();
-    let slug = sanitize_slug(&filename);
+    let slug = sanitize_slug_preserving_ext(&filename);
     let storage_key = format!("files/{}/{}_{}", now.format("%Y/%m"), node_id, slug);
     let dest_path = state.config.storage_root.join(&storage_key);
 
@@ -252,7 +273,26 @@ async fn handle_post_finish(
         .unwrap_or(event.upload.size);
 
     let mut tx = state.pool.begin().await?;
-    sqlx::query(
+
+    // Captura storage_key antigo em caso de reupload para o mesmo node_id (evita vazamento em disco)
+    let existing_node: Option<(String, Option<String>)> =
+        sqlx::query_as("SELECT kind, storage_key FROM nodes WHERE id = $1 FOR UPDATE")
+            .bind(node_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+
+    let mut old_storage_key: Option<String> = None;
+    if let Some((existing_kind, prev_key)) = existing_node {
+        if existing_kind != "file" {
+            let _ = fs::remove_file(&dest_path).await;
+            return Err(AppError::Conflict(
+                "Não é permitido sobrescrever uma pasta com um arquivo".to_string(),
+            ));
+        }
+        old_storage_key = prev_key;
+    }
+
+    let version: i64 = sqlx::query_scalar(
         r#"
         INSERT INTO nodes (
             id, parent_id, kind, name, mime_type, size_bytes,
@@ -266,9 +306,19 @@ async fn handle_post_finish(
             storage_key = EXCLUDED.storage_key,
             processing_state = 'pending',
             blake3_hash = NULL,
+            thumbhash = NULL,
+            width = NULL,
+            height = NULL,
+            duration_ms = NULL,
+            page_count = NULL,
+            has_preview = FALSE,
+            has_higher_quality = FALSE,
             version = nodes.version + 1,
             updated_at = now(),
-            deleted_at = NULL
+            deleted_at = NULL,
+            deleted_by_ancestor_id = NULL
+        WHERE nodes.kind = 'file'
+        RETURNING version
         "#,
     )
     .bind(node_id)
@@ -278,10 +328,9 @@ async fn handle_post_finish(
     .bind(actual_size)
     .bind(&storage_key)
     .bind(is_attachment)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await?;
 
-    // Registra atividade do dispositivo (ex.: "Adicionado pelo celular")
     let device_name: String = if let Some(did) = device_id {
         sqlx::query_scalar("SELECT name FROM devices WHERE id = $1")
             .bind(did)
@@ -306,7 +355,6 @@ async fn handle_post_finish(
     .execute(&mut *tx)
     .await?;
 
-    // Enfileira cálculo de BLAKE3 + EXIF + ThumbHash + WebP 320p/1080p fora do hook HTTP
     sqlx::query(
         r#"
         INSERT INTO media_jobs (id, job_type, payload, priority)
@@ -333,13 +381,25 @@ async fn handle_post_finish(
             "size_bytes": actual_size,
             "processing_state": "pending",
             "is_attachment": is_attachment,
+            "version": version,
         }),
         device_id,
     )
     .await?;
 
     tx.commit().await?;
-    tracing::info!(%node_id, %storage_key, size = actual_size, "Upload tus concluído e enfileirado para processamento");
+
+    // Acorda imediatamente o worker de mídia (0 ms de atraso em vez de polling de 2s!)
+    state.notify_media_worker();
+
+    // Remove arquivo anterior em caso de substituição (somente após COMMIT bem-sucedido)
+    if let Some(prev_key) = old_storage_key {
+        if prev_key != storage_key {
+            let _ = fs::remove_file(state.config.storage_root.join(prev_key)).await;
+        }
+    }
+
+    tracing::info!(%node_id, %storage_key, size = actual_size, "Upload tus concluído e enfileirado");
     Ok(Json(TusHookResponse::default()))
 }
 
@@ -348,9 +408,13 @@ async fn move_file_with_exdev_fallback(src: &Path, dest: &Path) -> std::io::Resu
     match fs::rename(src, dest).await {
         Ok(()) => Ok(()),
         Err(err) if err.raw_os_error() == Some(18) => {
-            // EXDEV (Cross-device link)
-            let tmp_dest = dest.with_extension("part");
-            fs::copy(src, &tmp_dest).await?;
+            let mut tmp_os = dest.as_os_str().to_os_string();
+            tmp_os.push(".part");
+            let tmp_dest = std::path::PathBuf::from(tmp_os);
+            if let Err(e) = fs::copy(src, &tmp_dest).await {
+                let _ = fs::remove_file(&tmp_dest).await;
+                return Err(e);
+            }
             let mut f = fs::OpenOptions::new().write(true).open(&tmp_dest).await?;
             f.flush().await?;
             f.sync_all().await?;
@@ -363,22 +427,34 @@ async fn move_file_with_exdev_fallback(src: &Path, dest: &Path) -> std::io::Resu
     }
 }
 
-fn sanitize_slug(filename: &str) -> String {
-    let cleaned: String = filename
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let trimmed = cleaned.trim_matches('.');
-    let truncated: String = trimmed.chars().take(80).collect();
-    if truncated.is_empty() {
-        "file.bin".to_string()
+/// Sanitiza nome preservando SEMPRE a extensão (mesmo em nomes > 80 chars).
+fn sanitize_slug_preserving_ext(filename: &str) -> String {
+    let p = Path::new(filename);
+    let raw_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
+    let raw_ext = p.extension().and_then(|s| s.to_str());
+
+    let clean_part = |s: &str, max_len: usize| -> String {
+        s.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .take(max_len)
+            .collect()
+    };
+
+    let stem = clean_part(raw_stem, 64);
+    let stem = if stem.trim_matches('_').is_empty() {
+        "file".to_string()
     } else {
-        truncated
+        stem
+    };
+
+    match raw_ext.map(|e| clean_part(e, 16)).filter(|e| !e.is_empty()) {
+        Some(ext) => format!("{stem}.{ext}"),
+        None => stem,
     }
 }

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
@@ -6,19 +8,29 @@ use serde_json::{json, Value};
 
 use crate::state::AppState;
 
-/// Healthcheck real: valida PostgreSQL (SELECT 1) e disponibilidade do STORAGE_ROOT (+ sentinela).
+/// Healthcheck real não-bloqueante: valida PostgreSQL (`SELECT 1`) e storage com timeout de 3s.
 pub async fn health_check(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
-    let db_ok = sqlx::query_scalar::<_, i32>("SELECT 1")
-        .fetch_one(&state.pool)
-        .await
-        .is_ok();
+    let db_ok = tokio::time::timeout(
+        Duration::from_secs(3),
+        sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(&state.pool),
+    )
+    .await
+    .map(|r| r.is_ok())
+    .unwrap_or(false);
 
-    let storage_root = &state.config.storage_root;
-    let storage_ok = if state.config.require_storage_sentinel {
-        storage_root.join(".storage-ready").is_file()
+    let check_path = if state.config.require_storage_sentinel {
+        state.config.storage_root.join(".storage-ready")
     } else {
-        storage_root.is_dir()
+        state.config.storage_root.clone()
     };
+
+    let storage_ok = tokio::time::timeout(
+        Duration::from_secs(3),
+        tokio::fs::try_exists(&check_path),
+    )
+    .await
+    .map(|r| r.unwrap_or(false))
+    .unwrap_or(false);
 
     let healthy = db_ok && storage_ok;
     let status = if healthy {

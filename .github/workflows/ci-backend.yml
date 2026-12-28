@@ -1,4 +1,4 @@
-name: CI Backend (Rust)
+name: CI Backend & Infra
 
 on:
   push:
@@ -11,11 +11,37 @@ on:
     paths:
       - "backend/**"
       - "infra/**"
+      - ".github/workflows/ci-backend.yml"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  infra-check:
+    name: Validar Infra (ShellCheck, Compose, Caddy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validar scripts Bash (shellcheck)
+        run: shellcheck infra/scripts/*.sh
+
+      - name: Validar sintaxe docker-compose.yml
+        run: |
+          cp infra/.env.example infra/.env
+          docker compose -f infra/docker-compose.yml --env-file infra/.env config -q
+          rm -f infra/.env
+
+      - name: Validar sintaxe Caddyfile
+        run: |
+          docker run --rm -e TUS_HOOK_SECRET=dummy \
+            -v "${PWD}/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.8.4-alpine caddy validate --config /etc/caddy/Caddyfile
+
   rust-check:
     name: Format, Clippy & Tests
     runs-on: ubuntu-latest
@@ -34,10 +60,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend -> target
-
-      - name: Verificar formatação (rustfmt)
-        continue-on-error: true
-        run: cargo fmt --all -- --check
 
       - name: Rodar Clippy (zero warnings)
         run: cargo clippy --workspace --all-targets -- -D warnings

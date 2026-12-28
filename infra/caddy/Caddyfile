@@ -7,10 +7,24 @@
         # Confia nos headers X-Forwarded-* enviados pelo Tailscale Serve e rede Docker local,
         # garantindo que o tusd e a API gerem URLs com https:// corretamente.
         trusted_proxies static private_ranges 100.64.0.0/10
+
+        # Timeouts seguros para Caddy 2.8.x (mantém read_body/write livres para uploads de 10 GiB)
+        timeouts {
+            read_header 15s
+            idle 5m
+        }
     }
 }
 
 :8080 {
+    header {
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        X-Frame-Options "DENY"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        -Server
+    }
+
     # Healthcheck leve apenas do gateway Caddy (não mascara falhas da API/Postgres).
     # Para saúde real ponta a ponta (CI/CD e monitoramento), use /api/v1/health.
     handle /healthz {
@@ -18,19 +32,34 @@
         respond `{"status":"ok","service":"cloud-storage-gateway"}` 200
     }
 
-    # Uploads resumíveis (protocolo tus) — matcher restrito a /uploads e /uploads/*
+    # Uploads resumíveis (protocolo tus) — injeta segredo interno no header (nunca na querystring!)
     @tus_uploads path /uploads /uploads/*
     handle @tus_uploads {
         reverse_proxy tusd:1080 {
             flush_interval -1
+            header_up X-Tus-Hook-Secret {$TUS_HOOK_SECRET}
         }
     }
 
-    # Backend API em Rust (Axum) — streaming Range sem buffer excessivo
-    handle /api/* {
+    # Streaming de conteúdo original (Range 206) e downloads de releases: SEM compressão!
+    @api_stream path /api/v1/nodes/*/content /api/v1/app/releases/*/download
+    handle @api_stream {
         reverse_proxy api:3000 {
             flush_interval -1
         }
+    }
+
+    # Thumbnails WebP e capas já comprimidas: SEM re-compressão
+    @api_thumbs path /api/v1/thumbnails/* /api/v1/catalog/covers/*
+    handle @api_thumbs {
+        reverse_proxy api:3000
+    }
+
+    # Demais rotas REST/JSON: compressão zstd/gzip (-80% tráfego no 4G/5G)
+    handle /api/* {
+        encode zstd gzip
+        header ?Cache-Control "no-store"
+        reverse_proxy api:3000
     }
 
     handle {

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
 use crate::config::Config;
@@ -20,7 +21,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("info,cloud_server=debug")),
+                .unwrap_or_else(|_| EnvFilter::new("info,cloud_server=info")),
         )
         .json()
         .init();
@@ -55,22 +56,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::migrate!("./migrations").run(&pool).await?;
 
     let bind_addr = cfg.bind_addr.clone();
-    let state = AppState::new(pool, cfg);
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let state = AppState::new(pool, cfg, shutdown_rx);
 
     worker::spawn_workers(state.clone());
 
-    let app = routes::build_router(state);
+    let app = routes::build_router(state.clone());
     let listener = TcpListener::bind(&bind_addr).await?;
     tracing::info!(addr = %bind_addr, "Private Cloud Server API escutando");
 
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(shutdown_signal(shutdown_tx))
         .await?;
+
+    // Aguarda até 15s pelos workers ativos antes de encerrar o processo
+    let _ = tokio::time::timeout(Duration::from_secs(15), async {
+        let _ = state
+            .media_semaphore
+            .acquire_many(state.config.media_worker_concurrency as u32)
+            .await;
+    })
+    .await;
 
     Ok(())
 }
 
-async fn shutdown_signal() {
+async fn shutdown_signal(shutdown_tx: watch::Sender<bool>) {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
     };
@@ -91,5 +102,6 @@ async fn shutdown_signal() {
         _ = ctrl_c => {},
         _ = terminate => {},
     }
-    tracing::info!("Sinal de encerramento recebido; finalizando servidor...");
+    tracing::info!("Sinal de encerramento recebido; drenando conexões e workers...");
+    let _ = shutdown_tx.send(true);
 }

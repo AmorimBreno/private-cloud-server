@@ -49,6 +49,31 @@ impl IntoResponse for AppError {
                 msg.clone(),
             ),
             Self::Database(err) => {
+                if let sqlx::Error::Database(db_err) = err {
+                    match db_err.code().as_deref() {
+                        Some("23505") => {
+                            return (
+                                StatusCode::CONFLICT,
+                                Json(json!({
+                                    "error": "unique_violation",
+                                    "message": "Registro duplicado já existe"
+                                })),
+                            )
+                                .into_response();
+                        }
+                        Some("23503" | "23514" | "22P02") => {
+                            return (
+                                StatusCode::BAD_REQUEST,
+                                Json(json!({
+                                    "error": "constraint_violation",
+                                    "message": "Dados violam restrição de integridade ou formato"
+                                })),
+                            )
+                                .into_response();
+                        }
+                        _ => {}
+                    }
+                }
                 tracing::error!(error = %err, "Database error");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,

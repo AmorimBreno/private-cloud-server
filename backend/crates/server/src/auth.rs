@@ -15,6 +15,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 pub const ACCESS_TOKEN_TTL_MINUTES: i64 = 15;
+const MAX_PASSWORD_LEN: usize = 256;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccessClaims {
@@ -30,26 +31,42 @@ pub struct AuthUser {
     pub device_id: Uuid,
 }
 
-pub fn hash_password(password: &str) -> AppResult<String> {
+/// Executa Argon2id em `spawn_blocking` para nunca travar o event loop async do Tokio.
+pub async fn hash_password_async(password: String) -> AppResult<String> {
     if password.len() < 8 {
         return Err(AppError::BadRequest(
             "A senha deve ter pelo menos 8 caracteres".to_string(),
         ));
     }
-    let salt = SaltString::generate(&mut OsRng);
-    let hash = Argon2::default()
-        .hash_password(password.as_bytes(), &salt)
-        .map_err(|e| AppError::Internal(format!("Falha ao gerar hash Argon2id: {e}")))?
-        .to_string();
-    Ok(hash)
+    if password.len() > MAX_PASSWORD_LEN {
+        return Err(AppError::BadRequest(
+            "A senha excede o limite máximo de 256 caracteres".to_string(),
+        ));
+    }
+    tokio::task::spawn_blocking(move || {
+        let salt = SaltString::generate(&mut OsRng);
+        Argon2::default()
+            .hash_password(password.as_bytes(), &salt)
+            .map(|h| h.to_string())
+            .map_err(|e| AppError::Internal(format!("Falha ao gerar hash Argon2id: {e}")))
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("Falha no spawn_blocking Argon2id: {e}")))?
 }
 
-pub fn verify_password(password: &str, password_hash: &str) -> AppResult<bool> {
-    let parsed = PasswordHash::new(password_hash)
-        .map_err(|e| AppError::Internal(format!("Hash armazenado inválido: {e}")))?;
-    Ok(Argon2::default()
-        .verify_password(password.as_bytes(), &parsed)
-        .is_ok())
+pub async fn verify_password_async(password: String, password_hash: String) -> AppResult<bool> {
+    if password.len() > MAX_PASSWORD_LEN {
+        return Ok(false);
+    }
+    tokio::task::spawn_blocking(move || {
+        let parsed = PasswordHash::new(&password_hash)
+            .map_err(|e| AppError::Internal(format!("Hash armazenado inválido: {e}")))?;
+        Ok(Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok())
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("Falha no spawn_blocking Argon2id: {e}")))?
 }
 
 pub fn generate_refresh_token() -> (String, String) {
@@ -69,7 +86,7 @@ pub fn hash_refresh_token(raw_token: &str) -> String {
 pub fn issue_access_token(
     user_id: Uuid,
     device_id: Uuid,
-    jwt_secret: &str,
+    encoding_key: &EncodingKey,
 ) -> AppResult<String> {
     let now = Utc::now();
     let exp = (now + Duration::minutes(ACCESS_TOKEN_TTL_MINUTES)).timestamp() as usize;
@@ -79,22 +96,32 @@ pub fn issue_access_token(
         iat: now.timestamp() as usize,
         exp,
     };
-    encode(
-        &Header::default(),
-        &claims,
-        &EncodingKey::from_secret(jwt_secret.as_bytes()),
-    )
-    .map_err(|e| AppError::Internal(format!("Falha ao emitir JWT: {e}")))
+    encode(&Header::default(), &claims, encoding_key)
+        .map_err(|e| AppError::Internal(format!("Falha ao emitir JWT: {e}")))
 }
 
-pub fn verify_access_token(token: &str, jwt_secret: &str) -> AppResult<AccessClaims> {
-    let data = decode::<AccessClaims>(
-        token,
-        &DecodingKey::from_secret(jwt_secret.as_bytes()),
-        &Validation::default(),
-    )
-    .map_err(|_| AppError::Unauthorized("Token JWT inválido ou expirado".to_string()))?;
+pub fn verify_access_token(token: &str, decoding_key: &DecodingKey) -> AppResult<AccessClaims> {
+    let data = decode::<AccessClaims>(token, decoding_key, &Validation::default())
+        .map_err(|_| AppError::Unauthorized("Token JWT inválido ou expirado".to_string()))?;
     Ok(data.claims)
+}
+
+pub async fn is_device_active(state: &AppState, device_id: Uuid, user_id: Uuid) -> AppResult<bool> {
+    if let Some(active) = state.get_cached_device(device_id, user_id).await {
+        return Ok(active);
+    }
+
+    let active: Option<bool> = sqlx::query_scalar(
+        "SELECT revoked_at IS NULL FROM devices WHERE id = $1 AND user_id = $2",
+    )
+    .bind(device_id)
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    let is_active = active == Some(true);
+    state.set_cached_device(device_id, user_id, is_active).await;
+    Ok(is_active)
 }
 
 impl FromRequestParts<AppState> for AuthUser {
@@ -114,18 +141,9 @@ impl FromRequestParts<AppState> for AuthUser {
             .strip_prefix("Bearer ")
             .ok_or_else(|| AppError::Unauthorized("Formato esperado: Bearer <token>".to_string()))?;
 
-        let claims = verify_access_token(token, &state.config.jwt_secret)?;
+        let claims = verify_access_token(token, &state.jwt_decoding_key)?;
 
-        // Verifica se o dispositivo não foi revogado
-        let active: Option<bool> = sqlx::query_scalar(
-            "SELECT revoked_at IS NULL FROM devices WHERE id = $1 AND user_id = $2",
-        )
-        .bind(claims.device_id)
-        .bind(claims.sub)
-        .fetch_optional(&state.pool)
-        .await?;
-
-        if active != Some(true) {
+        if !is_device_active(state, claims.device_id, claims.sub).await? {
             return Err(AppError::Unauthorized(
                 "Sessão do dispositivo revogada ou inexistente".to_string(),
             ));

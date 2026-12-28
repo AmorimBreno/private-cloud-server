@@ -1,6 +1,10 @@
+use std::io::SeekFrom;
+
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
+use axum::http::header::{
+    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE,
+};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -10,12 +14,13 @@ use cloud_core::SERVER_OP_SCHEMA_VERSION;
 use serde::Deserialize;
 use sqlx::FromRow;
 use tokio::fs::File;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
 use crate::auth::AuthUser;
 use crate::error::{AppError, AppResult};
-use crate::routes::nodes::safe_join_storage;
+use crate::routes::nodes::{parse_byte_range, safe_join_storage, STREAM_CHUNK_BYTES};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -56,14 +61,12 @@ struct ReleaseRow {
     op_schema_version: i32,
     min_compatible_version: String,
     changelog: String,
-    file_rel_path: String,
     sha256: String,
     created_at: DateTime<Utc>,
 }
 
 /// Retorna o release mais recente compatível com a versão do backend em execução.
-/// Trava obrigatória: nunca anuncia releases com `op_schema_version > SERVER_OP_SCHEMA_VERSION`
-/// (impedindo `App v2 -> Servidor v1`).
+/// Trava obrigatória: nunca anuncia releases com `op_schema_version > SERVER_OP_SCHEMA_VERSION`.
 pub async fn get_latest_release(
     State(state): State<AppState>,
     Query(q): Query<LatestReleaseQuery>,
@@ -77,7 +80,7 @@ pub async fn get_latest_release(
     let row = sqlx::query_as::<_, ReleaseRow>(
         r#"
         SELECT id, platform, version, build_number, op_schema_version,
-               min_compatible_version, changelog, file_rel_path, sha256, created_at
+               min_compatible_version, changelog, sha256, created_at
         FROM app_releases
         WHERE platform = $1
           AND is_active = TRUE
@@ -124,7 +127,6 @@ pub async fn publish_release(
             "sha256 deve conter exatamente 64 caracteres hexadecimais".to_string(),
         ));
     }
-    // Valida caminho seguro antes de gravar
     let _ = safe_join_storage(&state.config.storage_root.join("releases"), &req.file_rel_path)?;
 
     let id = Uuid::now_v7();
@@ -144,7 +146,7 @@ pub async fn publish_release(
             sha256 = EXCLUDED.sha256,
             is_active = TRUE
         RETURNING id, platform, version, build_number, op_schema_version,
-                  min_compatible_version, changelog, file_rel_path, sha256, created_at
+                  min_compatible_version, changelog, sha256, created_at
         "#,
     )
     .bind(id)
@@ -173,10 +175,12 @@ pub async fn publish_release(
     }))
 }
 
+/// Download de binário do release (acessível na tailnet mesmo antes do login para permitir
+/// auto-update quando bloqueado por `X-Min-App-Version`, com suporte a `Range 206`).
 pub async fn download_release(
     State(state): State<AppState>,
-    _auth: AuthUser,
     Path(release_id): Path<Uuid>,
+    headers: HeaderMap,
 ) -> AppResult<Response> {
     let rel_path: Option<String> = sqlx::query_scalar(
         "SELECT file_rel_path FROM app_releases WHERE id = $1 AND is_active = TRUE",
@@ -185,29 +189,52 @@ pub async fn download_release(
     .fetch_optional(&state.pool)
     .await?;
 
-    let rel_path = rel_path
-        .ok_or_else(|| AppError::NotFound("Release não encontrado".to_string()))?;
+    let rel_path =
+        rel_path.ok_or_else(|| AppError::NotFound("Release não encontrado".to_string()))?;
 
     let full_path = safe_join_storage(&state.config.storage_root.join("releases"), &rel_path)?;
-    let file = File::open(&full_path)
-        .await
-        .map_err(|_| AppError::NotFound("Binário do release ausente em /mnt/storage/releases".to_string()))?;
-    let size = file.metadata().await?.len();
+    let mut file = match File::open(&full_path).await {
+        Ok(f) => f,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(AppError::NotFound(
+                "Binário do release ausente em /mnt/storage/releases".to_string(),
+            ));
+        }
+        Err(err) => return Err(AppError::Io(err)),
+    };
+    let total_size = file.metadata().await?.len();
     let filename = full_path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("update.bin");
 
-    let stream = ReaderStream::new(file);
-    let mut headers = HeaderMap::new();
-    headers.insert(
+    let mut resp_headers = HeaderMap::new();
+    resp_headers.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    resp_headers.insert(
         CONTENT_TYPE,
         HeaderValue::from_static("application/octet-stream"),
     );
-    headers.insert(CONTENT_LENGTH, HeaderValue::from(size));
     if let Ok(cd) = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\"")) {
-        headers.insert(CONTENT_DISPOSITION, cd);
+        resp_headers.insert(CONTENT_DISPOSITION, cd);
     }
 
-    Ok((StatusCode::OK, headers, Body::from_stream(stream)).into_response())
+    if let Some(range_hdr) = headers.get(RANGE).and_then(|v| v.to_str().ok()) {
+        if let Some((start, end)) = parse_byte_range(range_hdr, total_size) {
+            let chunk_len = end - start + 1;
+            file.seek(SeekFrom::Start(start)).await?;
+            resp_headers.insert(CONTENT_LENGTH, HeaderValue::from(chunk_len));
+            resp_headers.insert(
+                CONTENT_RANGE,
+                HeaderValue::from_str(&format!("bytes {start}-{end}/{total_size}"))
+                    .map_err(|e| AppError::Internal(e.to_string()))?,
+            );
+            let stream = ReaderStream::with_capacity(file.take(chunk_len), STREAM_CHUNK_BYTES);
+            return Ok((StatusCode::PARTIAL_CONTENT, resp_headers, Body::from_stream(stream))
+                .into_response());
+        }
+    }
+
+    resp_headers.insert(CONTENT_LENGTH, HeaderValue::from(total_size));
+    let stream = ReaderStream::with_capacity(file, STREAM_CHUNK_BYTES);
+    Ok((StatusCode::OK, resp_headers, Body::from_stream(stream)).into_response())
 }
