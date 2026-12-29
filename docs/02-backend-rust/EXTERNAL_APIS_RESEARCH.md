@@ -52,6 +52,12 @@ Com **apenas 1 requisição** (`GET /3/tv/{id}?language=pt-BR&append_to_response
 
 ## 3. Animes & Mangás (`Assistir → Animes` & `Estante → Mangás`)
 
+### 3.0 Por que **Jikan v4 (MyAnimeList)** em vez da API Oficial do MAL v2?
+
+O **MyAnimeList continua sendo a base central** (`mal_id` como chave universal), acessado via **Jikan v4**:
+- **API Oficial do MAL v2 (`api.myanimelist.net/v2`):** exige `X-MAL-CLIENT-ID` (e OAuth2 para listas pessoais) e **NÃO expõe** lista de episódios individuais, flags `filler`/`recap`, links de streaming, elenco/vozes nem backdrop widescreen. Só é necessária caso no futuro queira um botão **"Importar/sincronizar minha conta pessoal do MAL"**.
+- **Jikan v4 (MAL sem chave):** lê a mesma base do MyAnimeList com todos os campos faltantes (episódios, `filler`/`recap`, streaming) e se combina perfeitamente com **AniList GraphQL** (`idMal`) e **MangaDex** (`links.mal`).
+
 ### 3.1 Por que usar **AniList + Jikan v4 + MangaDex** juntos (e todos sem API key!)
 
 Nossa pesquisa revelou lacunas importantes se usarmos apenas Jikan/MAL sozinho — e como **AniList GraphQL** + **MangaDex** preenchem cada uma delas sem custo e sem chave:
@@ -118,7 +124,22 @@ Livros são historicamente a categoria mais fragmentada em APIs gratuitas (o Goo
 
 ---
 
-## 5. Fotos: Localização & Mini-Mapa (`Parque Ibirapuera · São Paulo, SP`)
+## 5. Lombadas Reais de Livros & Mangás (Arquitetura em 3 Camadas)
+
+Nenhuma API pública de livros ou mangás entrega a imagem da **lombada (lateral)** — apenas a capa frontal. Nossa arquitetura resolve isso com **fidelidade de coleção física** combinando 3 camadas (todas cacheadas em WebP no Debian para uso 100% offline):
+
+1. **Camada 1 — Procedural Inteligente pela Borda Esquerda *(Padrão · \$0 · instantânea)*:**
+   - Ao baixar qualquer capa, o worker Rust analisa os **12% da faixa esquerda da capa** (onde a capa física dobra para a lombada), extrai `color`, `accent_color` e `text_color` (contraste WCAG) em `spine_style`, e combina com a espessura real (`total_pages` ou `physical_dimensions` da BrasilAPI ISBN).
+2. **Camada 2 — Busca de Fotos Reais na Web + Reconstrução Ortogonal IA *(Sob demanda)*:**
+   - **Busca de fotos reais da edição física:** usa **Serper.dev** (`google.serper.dev/images` — **2.500 buscas grátis sem cartão**) ou **Brave Search Images** (**\$5/mês grátis**, ~1.000/mês). *(Obs.: a antiga Google Custom Search JSON API foi encerrada para novos clientes e desliga em jan/2027 — não usar.)*
+   - **Dois modos:** **Automático** (busca e seleciona as melhores fotos da lombada + capa oficial) ou **Assistido** (`GET /entertainment/{id}/spine/search-references` mostra as fotos reais encontradas para o usuário escolher a sua edição exata: *DarkSide*, *Antofágica*, *Penguin*, *Panini*, etc.).
+   - **Reconstrução de estúdio (`generate_spine_art`):** envia as fotos reais da lombada + capa oficial para **Gemini Image API** (`gemini-2.5-flash-image`), removendo perspectiva, brilho, dedos e fundo para gerar uma textura plana ortogonal (`320×1280` WebP) salva **uma única vez no HD** (`/thumbnails/catalog/{id}_spine.webp` ou por volume em `media_volumes`).
+3. **Camada 3 — Upload Manual da Estante Física (`PUT /entertainment/{id}/spine`):**
+   - Permite enviar foto tirada diretamente da lombada do livro físico, convertida para WebP com `spine_source = 'manual'`.
+
+---
+
+## 6. Fotos: Localização & Mini-Mapa (`Parque Ibirapuera · São Paulo, SP`)
 
 | Função | Provedor Recomendado | Custo / Chave | Política & Como Cumprimos |
 | :--- | :--- | :---: | :--- |
@@ -128,23 +149,26 @@ Livros são historicamente a categoria mais fragmentada em APIs gratuitas (o Goo
 
 ---
 
-## 6. Matriz Consolidada: Chaves de `.env` para Ativar Tudo
+## 7. Matriz Consolidada: Chaves de `.env` para Ativar Tudo
 
 | Variável `.env` | Obrigatória? | O que desbloqueia | Onde criar (grátis) |
 | :--- | :---: | :--- | :--- |
-| `TMDB_API_KEY` | **Recomendada** | Filmes e Séries completos em `pt-BR`, backdrops HD, episódios, elenco, recomendações e `Onde está (BR)`. | `themoviedb.org/settings/api` |
+| `TMDB_API_KEY` | **Recomendada** | Filmes e Séries completos em `pt-BR`, backdrops HD, episódios, elenco, recomendações, `Onde está (BR)` e `release_dates` digital BR. | `themoviedb.org/settings/api` |
 | `GOOGLE_BOOKS_API_KEY` | **Recomendada** | Busca de Livros em `PT-BR` com edições brasileiras, `pageCount` exato e sinopses em português. | Google Cloud Console → ativar *Books API* (cota grátis ~1.000 req/dia) |
+| `SERPER_API_KEY` *(ou `BRAVE_SEARCH_API_KEY`)* | **Recomendada (Lombadas)** | Pesquisa fotos reais de lombadas na web (Serper: **2.500 grátis sem cartão**; Brave: **\$5/mês grátis**). | `serper.dev` ou `api.search.brave.com` |
+| `GEMINI_API_KEY` | **Recomendada (Lombadas)** | Reconstrução ortogonal limpa da lombada real a partir das fotos achadas + capa oficial (`GEMINI_IMAGE_MODEL=gemini-2.5-flash-image`). | `aistudio.google.com/apikey` |
 | `HARDCOVER_API_TOKEN` | Opcional | Séries literárias (volumes 1..N) e notas comunitárias de livros. | `hardcover.app/account/api` |
 | `WATCHMODE_API_KEY` | Opcional | Datas futuras exatas de entrada em streamings BR + deep-links (2.500 créditos/mês grátis). | `api.watchmode.com` |
 | *(AniList, Jikan, MangaDex, Open Library, BrasilAPI, Nominatim)* | **Nenhuma chave!** | Animes, Mangás, capas por volume, livros fallback/ISBN BR e reverse geocoding já funcionam out-of-the-box. | — |
 
 ---
 
-## 7. Próximas Melhorias Recomendadas no Worker Rust (Com base nesta pesquisa)
+## 8. Status no Servidor Rust (v0.5)
 
-Nosso servidor v0.4 já integra **Jikan v4**, **TMDB v3**, **Open Library** e **Nominatim**. Com base nos achados acima, os **4 upgrades de maior impacto** que valem implementar agora ou na próxima rodada são:
-
-1. **Integrar AniList GraphQL v2** no `worker/media.rs` para Animes & Mangás (cruzando por `idMal`): traz **`bannerImage` widescreen real**, **`nextAiringEpisode`** (resolve 100% o calendário `"Em breve"` e `"Episódio 11 saiu"` de animes!), **`coverImage.color`** e elenco/recomendações em **1 única chamada** (muito mais rápido que 4 chamadas sequenciais na Jikan!).
-2. **Integrar Google Books API v1 + BrasilAPI ISBN v1** na busca/enriquecimento de **Livros**: eleva drasticamente a qualidade de títulos brasileiros (`Dom Casmurro`, `Drácula`, editoras nacionais, `page_count` e sinopses em PT-BR).
-3. **Integrar MangaDex `/cover`** no enriquecimento de **Mangás**: baixa as capas individuais de cada volume (`vol. 1, 2, 3, 4...`) para renderizar a estante de mangás idêntica à Tela 12 (`Berserk`, `Lâmina de Papel`).
-4. **Incluir `release_dates` (`BR`, `type = 4`)** na chamada TMDB de filmes para popular automaticamente `"Chega ao streaming/digital"` na agenda **Em breve**.
+Todos os upgrades prioritários desta pesquisa já estão **implementados e ativos** em [worker/catalog.rs](file:///c:/Users/breno/Projects/cloud_storage/backend/crates/server/src/worker/catalog.rs) e [routes/shelf.rs](file:///c:/Users/breno/Projects/cloud_storage/backend/crates/server/src/routes/shelf.rs):
+- ✅ **AniList GraphQL v2** (`bannerImage`, `nextAiringEpisode`, `coverImage.color`, `studios`, `externalLinks`, `characters`, `recommendations` em 1 chamada por `idMal`);
+- ✅ **MyAnimeList via Jikan v4** (episódios, títulos e flags `filler`/`recap`);
+- ✅ **MangaDex API** (capas individuais de cada volume salvas em `media_volumes` via proxy do servidor);
+- ✅ **Google Books API v1 (`langRestrict=pt`) + BrasilAPI ISBN v1 (CBL/Mercado Editorial) + Open Library** em cascata;
+- ✅ **TMDB v3 `release_dates` (`BR`, `type = 4` Digital)** para agenda **Em breve** de filmes;
+- ✅ **Pipeline de Lombadas Reais (3 Camadas):** borda esquerda procedural + busca Serper/Brave + reconstrução ortogonal Gemini Image + upload manual `PUT /spine`.

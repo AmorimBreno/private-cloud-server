@@ -375,10 +375,128 @@ def main():
     assert all(r["status"] == "applied" for r in sync_res["results"]), sync_res
     print("[OK] Sync push aplicou shelf_decoration, dismissed_recommendation e media_entry (vol+pág)")
 
+    # 7. Volumes + Manual Spine Upload + Infinite Shelf Pointer Pagination (v0.5)
+    _, vol1 = req(
+        "POST",
+        f"/api/v1/entertainment/{book['id']}/volumes",
+        {"volume_number": 1, "title": "Edição Colecionador Vol. 1", "total_pages": 432, "is_owned": True, "is_read": True},
+        token=token,
+    )
+    assert vol1["volume_number"] == 1 and vol1["is_owned"] is True
+    _, vols = req("GET", f"/api/v1/entertainment/{book['id']}/volumes", token=token)
+    assert len(vols) >= 1
+
+    # Upload manual da lombada (Camada 3) -> converte para WebP + serve em /catalog/spines/{id}
+    _, spine_up = req(
+        "PUT",
+        f"/api/v1/entertainment/{book['id']}/spine",
+        body=png_bytes,
+        token=token,
+        headers={"Content-Type": "image/png"},
+    )
+    assert spine_up["spine_source"] == "manual" and spine_up["spine_thumbhash"]
+    code_sp, raw_sp = req("GET", f"/api/v1/catalog/spines/{book['id']}", token=token)
+    assert code_sp == 200 and len(raw_sp) > 50
+    print(f"[OK] Lombada manual WebP salva ({len(raw_sp)}B) + media_volumes ({len(vols)} vol)")
+
+    # Popula 11 livros extras na Estante para testar paginação bidirecional por ponteiros
+    statuses = ["watching", "watching", "plan_to_watch", "plan_to_watch", "completed", "completed"]
+    for idx in range(11):
+        req(
+            "POST",
+            "/api/v1/entertainment",
+            {
+                "kind": "book" if idx % 2 == 0 else "manga",
+                "provider": "manual",
+                "title": f"Livro Estante #{idx + 1:02d}",
+                "total_pages": 200 + idx * 30,
+                "user_status": statuses[idx % len(statuses)],
+                "spine_style": {"color": "#2E4057"},
+            },
+            token=token,
+        )
+
+    # 7a. Manifesto de ponteiros (per_shelf=4 -> >= 3 prateleiras)
+    _, ptrs = req("GET", "/api/v1/entertainment/shelf/pointers?group=shelf&per_shelf=4", token=token)
+    assert ptrs["total_items"] >= 12 and ptrs["total_shelves"] >= 3, ptrs
+    assert len(ptrs["pointers"]) == ptrs["total_items"]
+    print(f"[OK] Shelf pointers: {ptrs['total_items']} obras em {ptrs['total_shelves']} prateleiras")
+
+    # 7b. Janela por intervalo de prateleiras (prateleira 1 até prateleira 2)
+    _, w_shelves = req(
+        "GET",
+        "/api/v1/entertainment/shelf/window?group=shelf&shelf_start=1&shelf_end=2&per_shelf=4",
+        token=token,
+    )
+    assert len(w_shelves["items"]) == 8 and w_shelves["paging"]["has_prev"] is True, w_shelves["paging"]
+
+    # 7c. Janela explícita de ponteiro inicial até ponteiro final (start_id..end_id)
+    p_start = ptrs["pointers"][2]["id"]
+    p_end = ptrs["pointers"][7]["id"]
+    _, w_range = req(
+        "GET",
+        f"/api/v1/entertainment/shelf/window?group=shelf&start_id={p_start}&end_id={p_end}",
+        token=token,
+    )
+    assert len(w_range["items"]) == 6 and w_range["items"][0]["id"] == p_start and w_range["items"][-1]["id"] == p_end
+
+    # 7d. Scroll infinito bidirecional (after -> before volta para mesma página)
+    _, page1 = req("GET", "/api/v1/entertainment/shelf/window?group=shelf&limit=4", token=token)
+    _, page2 = req(
+        "GET",
+        f"/api/v1/entertainment/shelf/window?group=shelf&after={page1['paging']['end_cursor']}&limit=4",
+        token=token,
+    )
+    assert len(page2["items"]) == 4 and page2["items"][0]["id"] != page1["items"][0]["id"]
+    _, back1 = req(
+        "GET",
+        f"/api/v1/entertainment/shelf/window?group=shelf&before={page2['paging']['start_cursor']}&limit=4",
+        token=token,
+    )
+    assert [x["id"] for x in back1["items"]] == [x["id"] for x in page1["items"]]
+
+    # 7e. Salto direto no mini-mapa (around_id)
+    target_mid = ptrs["pointers"][6]["id"]
+    _, w_around = req(
+        "GET",
+        f"/api/v1/entertainment/shelf/window?group=shelf&around_id={target_mid}&limit=6",
+        token=token,
+    )
+    assert any(x["id"] == target_mid for x in w_around["items"])
+    print("[OK] Paginação Estante Infinita validada em todos os 5 modos (pointers, shelf_start..end, start_id..end_id, after/before, around_id)")
+
+    # 7f. Sync push media_volume
+    _, sync_vol = req(
+        "POST",
+        "/api/v1/sync/push",
+        {
+            "ops": [
+                {
+                    "op_id": str(uuid.uuid4()),
+                    "entity_type": "media_volume",
+                    "entity_id": str(uuid.uuid4()),
+                    "action": "upsert",
+                    "schema_version": 1,
+                    "client_timestamp": now_iso,
+                    "payload": {
+                        "entry_id": book["id"],
+                        "volume_number": 2,
+                        "total_pages": 380,
+                        "is_owned": True,
+                        "is_read": False,
+                    },
+                }
+            ]
+        },
+        token=token,
+    )
+    assert sync_vol["results"][0]["status"] == "applied"
+    print("[OK] Sync push media_volume aplicado")
+
     # Delete note & delete anime
     req("DELETE", f"/api/v1/notes/{note['id']}", token=token)
     req("DELETE", f"/api/v1/entertainment/{anime['id']}", token=token)
-    print("\n=== TODOS OS TESTES END-TO-END v0.4 PASSARAM COM SUCESSO! ===")
+    print("\n=== TODOS OS TESTES END-TO-END v0.4 + v0.5 PASSARAM COM SUCESSO! ===")
 
 
 if __name__ == "__main__":

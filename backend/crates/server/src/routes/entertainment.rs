@@ -96,7 +96,13 @@ pub struct MediaEntryDto {
     pub cover_thumbhash: Option<String>,
     pub backdrop_rel_path: Option<String>,
     pub backdrop_thumbhash: Option<String>,
+    pub spine_rel_path: Option<String>,
+    pub spine_thumbhash: Option<String>,
+    pub spine_source: String,
     pub spine_style: Value,
+    pub anilist_id: Option<i64>,
+    pub mangadex_id: Option<String>,
+    pub physical_dimensions: Value,
     pub watch_providers: Value,
     pub cast_members: Value,
     pub similar_items: Value,
@@ -316,19 +322,21 @@ fn default_unit_for_kind(kind: &str) -> &'static str {
     }
 }
 
-const ENTRY_SELECT_COLS: &str = r#"
+pub(crate) const ENTRY_SELECT_COLS: &str = r#"
     id, kind, provider, external_id, title, original_title, synopsis, release_status,
     release_year, external_rating, genres, authors, studio, publisher, isbn,
     user_status, rating, total_seasons, total_episodes, total_chapters, total_volumes, total_pages,
     current_season, current_progress, current_volume, current_page, progress_unit,
     episode_runtime_min, cover_rel_path, cover_thumbhash, backdrop_rel_path, backdrop_thumbhash,
-    spine_style, watch_providers, cast_members, similar_items,
+    spine_rel_path, spine_thumbhash, spine_source, spine_style,
+    anilist_id, mangadex_id, physical_dimensions,
+    watch_providers, cast_members, similar_items,
     notify_releases, next_release_at, next_release_label, shelf_order,
     is_pinned, pinned_order, last_opened_at, version, updated_at
 "#;
 
-/// Busca ao vivo no MyAnimeList (Jikan v4), TMDB v3 (`pt-BR`) ou Open Library (`book`),
-/// com cache local no PostgreSQL (`catalog_cache`).
+/// Busca ao vivo no MyAnimeList (Jikan v4), TMDB v3 (`pt-BR`) ou Livros
+/// (BrasilAPI ISBN -> Google Books PT-BR -> Open Library), com cache local no PostgreSQL.
 pub async fn search_catalog(
     State(state): State<AppState>,
     _auth: AuthUser,
@@ -342,7 +350,7 @@ pub async fn search_catalog(
     }
 
     let kind_norm = query.kind.trim().to_lowercase();
-    let cache_key = format!("v2:{kind_norm}:{}", q.to_lowercase());
+    let cache_key = format!("v3:{kind_norm}:{}", q.to_lowercase());
     let cached: Option<Value> = sqlx::query_scalar(
         "SELECT payload FROM catalog_cache WHERE cache_key = $1 AND expires_at > now()",
     )
@@ -361,7 +369,7 @@ pub async fn search_catalog(
         "manga" => ("mal", search_jikan(&state, "manga", q).await?),
         "movie" => ("tmdb", search_tmdb(&state, "movie", q).await?),
         "series" => ("tmdb", search_tmdb(&state, "tv", q).await?),
-        "book" => ("openlibrary", search_openlibrary(&state, q).await?),
+        "book" => search_books_cascade(&state, q).await?,
         _ => {
             return Err(AppError::BadRequest(
                 "kind inválido (esperado: anime, manga, movie, series ou book)".to_string(),
@@ -748,7 +756,255 @@ async fn search_openlibrary(state: &AppState, q: &str) -> AppResult<Vec<CatalogS
     Ok(out)
 }
 
-async fn serve_catalog_webp(
+/// Cascata inteligente para Livros no Brasil:
+/// 1) ISBN brasileiro (85/65) -> BrasilAPI ISBN v1 (CBL + Mercado Editorial)
+/// 2) Google Books API v1 (`langRestrict=pt`) quando `GOOGLE_BOOKS_API_KEY` configurada
+/// 3) Fallback gratuito sem chave -> Open Library
+async fn search_books_cascade(
+    state: &AppState,
+    q: &str,
+) -> AppResult<(&'static str, Vec<CatalogSearchItem>)> {
+    let digits: String = q
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == 'X' || *c == 'x')
+        .collect();
+    let looks_like_br_isbn = (digits.len() == 13
+        && (digits.starts_with("97885") || digits.starts_with("97865")))
+        || (digits.len() == 10 && (digits.starts_with("85") || digits.starts_with("65")));
+
+    if looks_like_br_isbn {
+        if let Ok(items) = search_brasilapi_isbn(state, &digits).await {
+            if !items.is_empty() {
+                return Ok(("openlibrary", items));
+            }
+        }
+    }
+
+    if let Some(gb_key) = state.config.google_books_api_key.as_deref() {
+        if let Ok(items) = search_google_books(state, gb_key, q).await {
+            if !items.is_empty() {
+                return Ok(("google_books", items));
+            }
+        }
+    }
+
+    let ol_items = search_openlibrary(state, q).await?;
+    Ok(("openlibrary", ol_items))
+}
+
+async fn search_brasilapi_isbn(
+    state: &AppState,
+    isbn: &str,
+) -> AppResult<Vec<CatalogSearchItem>> {
+    let resp = state
+        .http_client
+        .get(format!("https://brasilapi.com.br/api/isbn/v1/{isbn}"))
+        .send()
+        .await
+        .map_err(|e| AppError::ServiceUnavailable(format!("Erro BrasilAPI ISBN: {e}")))?;
+
+    if !resp.status().is_success() {
+        return Ok(Vec::new());
+    }
+    let body: Value = resp
+        .json()
+        .await
+        .map_err(|e| AppError::Internal(format!("JSON inválido da BrasilAPI: {e}")))?;
+
+    let title = body
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("Sem título")
+        .to_string();
+    let authors = body
+        .get("authors")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(ToOwned::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let genres = body
+        .get("subjects")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(ToOwned::to_owned))
+                .take(4)
+                .collect()
+        })
+        .unwrap_or_default();
+
+    Ok(vec![CatalogSearchItem {
+        provider: "openlibrary".to_string(),
+        external_id: isbn.to_string(),
+        kind: "book".to_string(),
+        title,
+        original_title: None,
+        synopsis: body
+            .get("synopsis")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        release_year: body.get("year").and_then(Value::as_i64).map(|v| v as i32),
+        external_rating: None,
+        genres,
+        authors,
+        studio: body
+            .get("publisher")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned),
+        isbn: Some(isbn.to_string()),
+        total_episodes: None,
+        total_chapters: None,
+        total_volumes: None,
+        total_pages: body
+            .get("page_count")
+            .and_then(Value::as_i64)
+            .map(|v| v as i32),
+        episode_runtime_min: None,
+        cover_url: body
+            .get("cover_url")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned)
+            .or_else(|| Some(format!("https://covers.openlibrary.org/b/isbn/{isbn}-L.jpg"))),
+        backdrop_url: None,
+        release_status: "published".to_string(),
+    }])
+}
+
+async fn search_google_books(
+    state: &AppState,
+    api_key: &str,
+    q: &str,
+) -> AppResult<Vec<CatalogSearchItem>> {
+    let resp = state
+        .http_client
+        .get("https://www.googleapis.com/books/v1/volumes")
+        .query(&[
+            ("q", q),
+            ("langRestrict", "pt"),
+            ("printType", "books"),
+            ("maxResults", "10"),
+            ("key", api_key),
+        ])
+        .send()
+        .await
+        .map_err(|e| AppError::ServiceUnavailable(format!("Erro ao consultar Google Books: {e}")))?;
+
+    if !resp.status().is_success() {
+        return Err(AppError::ServiceUnavailable(format!(
+            "Google Books retornou HTTP {}",
+            resp.status()
+        )));
+    }
+
+    let body: Value = resp
+        .json()
+        .await
+        .map_err(|e| AppError::Internal(format!("JSON inválido do Google Books: {e}")))?;
+
+    let mut out = Vec::new();
+    if let Some(items) = body.get("items").and_then(Value::as_array) {
+        for item in items.iter().take(10) {
+            let Some(vol_id) = item.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(vi) = item.get("volumeInfo") else {
+                continue;
+            };
+            let title = vi
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("Sem título")
+                .to_string();
+            let authors = vi
+                .get("authors")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(ToOwned::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let genres = vi
+                .get("categories")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(ToOwned::to_owned))
+                        .take(3)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let release_year = vi
+                .get("publishedDate")
+                .and_then(Value::as_str)
+                .and_then(|s| s.get(..4))
+                .and_then(|y| y.parse::<i32>().ok());
+            let isbn = vi
+                .get("industryIdentifiers")
+                .and_then(Value::as_array)
+                .and_then(|arr| {
+                    arr.iter()
+                        .find(|x| x.get("type").and_then(Value::as_str) == Some("ISBN_13"))
+                        .or_else(|| arr.first())
+                        .and_then(|x| x.get("identifier").and_then(Value::as_str))
+                })
+                .map(ToOwned::to_owned);
+            let cover_url = vi
+                .pointer("/imageLinks/thumbnail")
+                .or_else(|| vi.pointer("/imageLinks/smallThumbnail"))
+                .and_then(Value::as_str)
+                .map(|u| {
+                    u.replacen("http://", "https://", 1)
+                        .replace("&edge=curl", "")
+                });
+            let external_rating = vi
+                .get("averageRating")
+                .and_then(Value::as_f64)
+                .map(|r| (r * 20.0).round() as f32 / 10.0);
+
+            out.push(CatalogSearchItem {
+                provider: "google_books".to_string(),
+                external_id: vol_id.to_string(),
+                kind: "book".to_string(),
+                title,
+                original_title: None,
+                synopsis: vi
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                release_year,
+                external_rating,
+                genres,
+                authors,
+                studio: vi
+                    .get("publisher")
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned),
+                isbn,
+                total_episodes: None,
+                total_chapters: None,
+                total_volumes: None,
+                total_pages: vi
+                    .get("pageCount")
+                    .and_then(Value::as_i64)
+                    .filter(|p| *p > 0)
+                    .map(|p| p as i32),
+                episode_runtime_min: None,
+                cover_url,
+                backdrop_url: None,
+                release_status: "published".to_string(),
+            });
+        }
+    }
+    Ok(out)
+}
+
+pub(crate) async fn serve_catalog_webp(
     state: &AppState,
     headers: &HeaderMap,
     filename: &str,

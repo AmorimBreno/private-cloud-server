@@ -1,3 +1,4 @@
+pub mod catalog;
 pub mod media;
 
 use std::time::{Duration, SystemTime};
@@ -106,7 +107,12 @@ pub fn spawn_workers(state: AppState) {
                 }
             };
 
-            match claim_next_job(&catalog_state, &["sync_catalog_details", "reverse_geocode_node"]).await {
+            match claim_next_job(
+                &catalog_state,
+                &["sync_catalog_details", "reverse_geocode_node", "generate_spine_art"],
+            )
+            .await
+            {
                 Ok(Some(job)) => {
                     let job_state = catalog_state.clone();
                     tokio::spawn(async move {
@@ -173,8 +179,9 @@ async fn run_claimed_job(state: AppState, job: ClaimedJob) {
 
     let outcome = match job.job_type.as_str() {
         "process_media" => media::handle_process_media(&state, &job.payload).await,
-        "sync_catalog_details" => media::handle_sync_catalog_details(&state, &job.payload).await,
+        "sync_catalog_details" => catalog::handle_sync_catalog_details(&state, &job.payload).await,
         "reverse_geocode_node" => media::handle_reverse_geocode_node(&state, &job.payload).await,
+        "generate_spine_art" => catalog::handle_generate_spine_art(&state, &job.payload).await,
         other => Err(format!("Tipo de job desconhecido: {other}")),
     };
 

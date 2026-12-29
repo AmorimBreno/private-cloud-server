@@ -18,6 +18,11 @@ pub struct Config {
     pub require_storage_sentinel: bool,
     pub app_min_compatible_version: String,
     pub tmdb_api_key: Option<String>,
+    pub google_books_api_key: Option<String>,
+    pub serper_api_key: Option<String>,
+    pub brave_search_api_key: Option<String>,
+    pub gemini_api_key: Option<String>,
+    pub gemini_image_model: String,
     pub jikan_rate_limit_rps: u32,
 }
 
@@ -75,6 +80,27 @@ impl Config {
             .ok()
             .filter(|v| !v.trim().is_empty());
 
+        let google_books_api_key = env::var("GOOGLE_BOOKS_API_KEY")
+            .ok()
+            .filter(|v| !v.trim().is_empty());
+
+        let serper_api_key = env::var("SERPER_API_KEY")
+            .ok()
+            .filter(|v| !v.trim().is_empty());
+
+        let brave_search_api_key = env::var("BRAVE_SEARCH_API_KEY")
+            .ok()
+            .filter(|v| !v.trim().is_empty());
+
+        let gemini_api_key = env::var("GEMINI_API_KEY")
+            .ok()
+            .filter(|v| !v.trim().is_empty());
+
+        let gemini_image_model = env::var("GEMINI_IMAGE_MODEL")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "gemini-2.5-flash-image".to_string());
+
         let jikan_rate_limit_rps = env::var("JIKAN_RATE_LIMIT_RPS")
             .unwrap_or_else(|_| "1".to_string())
             .parse::<u32>()
@@ -97,6 +123,11 @@ impl Config {
             require_storage_sentinel,
             app_min_compatible_version,
             tmdb_api_key,
+            google_books_api_key,
+            serper_api_key,
+            brave_search_api_key,
+            gemini_api_key,
+            gemini_image_model,
             jikan_rate_limit_rps,
         })
     }

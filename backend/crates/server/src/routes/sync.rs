@@ -927,6 +927,59 @@ async fn execute_entity_op(
                 event_payload: json!({ "id": op.entity_id, "deleted": true }),
             })
         }
+        ("media_volume", "upsert") => {
+            let entry_id = payload
+                .get("entry_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .ok_or_else(|| "entry_id ausente em media_volume".to_string())?;
+            let volume_number = payload
+                .get("volume_number")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| "volume_number ausente em media_volume".to_string())?
+                as i32;
+            let title_opt = payload.get("title").and_then(Value::as_str);
+            let isbn_opt = payload.get("isbn").and_then(Value::as_str);
+            let total_pages_opt = payload
+                .get("total_pages")
+                .and_then(Value::as_i64)
+                .map(|v| v as i32);
+            let is_owned_opt = payload.get("is_owned").and_then(Value::as_bool);
+            let is_read_opt = payload.get("is_read").and_then(Value::as_bool);
+
+            let ver: i64 = sqlx::query_scalar(
+                r#"
+                INSERT INTO media_volumes (id, entry_id, volume_number, title, isbn, total_pages, is_owned, is_read)
+                VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, FALSE), COALESCE($8, FALSE))
+                ON CONFLICT (entry_id, volume_number) DO UPDATE SET
+                    title = COALESCE($4, media_volumes.title),
+                    isbn = COALESCE($5, media_volumes.isbn),
+                    total_pages = COALESCE($6, media_volumes.total_pages),
+                    is_owned = COALESCE($7, media_volumes.is_owned),
+                    is_read = COALESCE($8, media_volumes.is_read),
+                    version = media_volumes.version + 1,
+                    updated_at = now()
+                RETURNING version
+                "#,
+            )
+            .bind(op.entity_id)
+            .bind(entry_id)
+            .bind(volume_number)
+            .bind(title_opt)
+            .bind(isbn_opt)
+            .bind(total_pages_opt)
+            .bind(is_owned_opt)
+            .bind(is_read_opt)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+            Ok(OpOutcome::Applied {
+                server_version: ver,
+                event_action: "upsert",
+                event_payload: payload.clone(),
+            })
+        }
         ("shelf_decoration", "upsert") => {
             let shelf_group = payload
                 .get("shelf_group")

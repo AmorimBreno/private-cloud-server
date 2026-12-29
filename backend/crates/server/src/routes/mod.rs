@@ -5,6 +5,7 @@ pub mod nodes;
 pub mod notes;
 pub mod releases;
 pub mod search;
+pub mod shelf;
 pub mod sync;
 pub mod system;
 pub mod tus;
@@ -14,7 +15,7 @@ use axum::http::header::{HeaderName, AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderValue, Method};
 use axum::middleware::{self, Next};
 use axum::response::Response;
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::Router;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
@@ -95,16 +96,29 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/links", get(notes::list_links).post(notes::create_link))
         .route("/links/{id}", delete(notes::delete_link))
-        // Entretenimento (Estante Livros/Mangás + Assistir Filmes/Séries/Animes)
+        // Entretenimento (Estante Livros/Mangás + Assistir Filmes/Séries/Animes + Lombadas/Volumes/Paginação)
         .route("/catalog/search", get(entertainment::search_catalog))
         .route("/catalog/covers/{id}", get(entertainment::get_catalog_cover))
         .route(
             "/catalog/backdrops/{id}",
             get(entertainment::get_catalog_backdrop),
         )
+        .route("/catalog/spines/{id}", get(shelf::get_catalog_spine))
+        .route(
+            "/catalog/volumes/{entry_id}/{vol}/{kind}",
+            get(shelf::get_volume_asset),
+        )
         .route(
             "/entertainment",
             get(entertainment::list_entries).post(entertainment::create_entry),
+        )
+        .route(
+            "/entertainment/shelf/pointers",
+            get(shelf::get_shelf_pointers),
+        )
+        .route(
+            "/entertainment/shelf/window",
+            get(shelf::get_shelf_window),
         )
         .route(
             "/entertainment/upcoming",
@@ -131,6 +145,22 @@ pub fn build_router(state: AppState) -> Router {
             get(entertainment::get_entry_detail)
                 .patch(entertainment::patch_entry)
                 .delete(entertainment::delete_entry),
+        )
+        .route(
+            "/entertainment/{id}/volumes",
+            get(shelf::list_volumes).post(shelf::upsert_volume),
+        )
+        .route(
+            "/entertainment/{id}/spine/search-references",
+            get(shelf::search_spine_references),
+        )
+        .route(
+            "/entertainment/{id}/spine/generate",
+            post(shelf::trigger_spine_generation),
+        )
+        .route(
+            "/entertainment/{id}/spine",
+            put(shelf::upload_manual_spine).layer(DefaultBodyLimit::max(6 * 1024 * 1024)),
         )
         .route(
             "/entertainment/{id}/advance",
@@ -165,6 +195,7 @@ pub fn build_router(state: AppState) -> Router {
         .allow_methods([
             Method::GET,
             Method::POST,
+            Method::PUT,
             Method::PATCH,
             Method::DELETE,
             Method::HEAD,

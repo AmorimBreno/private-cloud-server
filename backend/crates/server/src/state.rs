@@ -50,8 +50,8 @@ impl AppState {
     pub fn new(pool: PgPool, config: Config, shutdown_rx: watch::Receiver<bool>) -> Self {
         let media_concurrency = config.media_worker_concurrency;
         let http_client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .user_agent("private-cloud-server/0.1.0")
+            .timeout(Duration::from_secs(25))
+            .user_agent("private-cloud-server/0.5.0 (personal-self-hosted)")
             .build()
             .expect("Falha ao inicializar cliente HTTP");
 
