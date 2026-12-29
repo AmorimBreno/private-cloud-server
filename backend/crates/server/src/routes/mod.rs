@@ -6,6 +6,7 @@ pub mod notes;
 pub mod releases;
 pub mod search;
 pub mod sync;
+pub mod system;
 pub mod tus;
 
 use axum::extract::{DefaultBodyLimit, Request, State};
@@ -42,6 +43,10 @@ pub fn build_router(state: AppState) -> Router {
 
     let api_v1 = Router::new()
         .route("/health", get(health::health_check))
+        // Sistema, Armazenamento & Home Unificada (Fixados / Recentes)
+        .route("/system/storage", get(system::get_storage_overview))
+        .route("/home/overview", get(system::get_home_overview))
+        .route("/home/opened", post(system::mark_entity_opened))
         // Auth & Dispositivos
         .route("/auth/setup", post(auth::setup_owner))
         .route("/auth/login", post(auth::login))
@@ -62,6 +67,8 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(nodes::delete_node),
         )
         .route("/nodes/{id}/restore", post(nodes::restore_node))
+        .route("/nodes/{id}/copy", post(nodes::copy_node))
+        .route("/nodes/{id}/activity", get(nodes::list_node_activity))
         .route("/nodes/{id}/breadcrumbs", get(nodes::get_breadcrumbs))
         .route("/nodes/{id}/stats", get(nodes::get_folder_stats))
         .route(
@@ -76,24 +83,66 @@ pub fn build_router(state: AppState) -> Router {
         // Sync Offline-First (Push em lote + Pull paginado)
         .merge(sync_push_router)
         .route("/sync/pull", get(sync::pull_events))
-        // Anotações (Notion + Cadernos à Mão) e Grafo
+        // Anotações (Notion + Cadernos à Mão) e Grafo (@ menções e backlinks)
         .route("/notes", get(notes::list_notes).post(notes::create_note))
+        .route(
+            "/notes/{id}",
+            patch(notes::patch_note).delete(notes::delete_note),
+        )
         .route(
             "/notes/{id}/blocks",
             get(notes::list_blocks).post(notes::upsert_block),
         )
         .route("/links", get(notes::list_links).post(notes::create_link))
-        // Entretenimento (Jikan/MAL + TMDB) e Capas
+        .route("/links/{id}", delete(notes::delete_link))
+        // Entretenimento (Estante Livros/Mangás + Assistir Filmes/Séries/Animes)
         .route("/catalog/search", get(entertainment::search_catalog))
         .route("/catalog/covers/{id}", get(entertainment::get_catalog_cover))
+        .route(
+            "/catalog/backdrops/{id}",
+            get(entertainment::get_catalog_backdrop),
+        )
         .route(
             "/entertainment",
             get(entertainment::list_entries).post(entertainment::create_entry),
         )
-        .route("/entertainment/{id}", patch(entertainment::patch_entry))
+        .route(
+            "/entertainment/upcoming",
+            get(entertainment::list_upcoming),
+        )
+        .route(
+            "/entertainment/recommendations",
+            get(entertainment::list_recommendations),
+        )
+        .route(
+            "/entertainment/recommendations/dismiss",
+            post(entertainment::dismiss_recommendation),
+        )
+        .route(
+            "/entertainment/shelf/decorations",
+            get(entertainment::list_shelf_decorations).post(entertainment::upsert_shelf_decoration),
+        )
+        .route(
+            "/entertainment/shelf/decorations/{id}",
+            delete(entertainment::delete_shelf_decoration),
+        )
+        .route(
+            "/entertainment/{id}",
+            get(entertainment::get_entry_detail)
+                .patch(entertainment::patch_entry)
+                .delete(entertainment::delete_entry),
+        )
+        .route(
+            "/entertainment/{id}/advance",
+            post(entertainment::advance_progress),
+        )
         .route(
             "/entertainment/{id}/episodes",
             get(entertainment::list_episodes),
+        )
+        .route(
+            "/entertainment/{id}/episodes/{ep_id}",
+            patch(entertainment::patch_episode),
         )
         // Auto-Update Releases
         .route("/app/releases", post(releases::publish_release))

@@ -31,6 +31,8 @@ struct SearchRow {
     parent_id: Option<Uuid>,
     is_pinned: bool,
     title_raw: String,
+    thumbhash: Option<String>,
+    preview_meta: serde_json::Value,
     score: f32,
     updated_at: DateTime<Utc>,
 }
@@ -109,7 +111,7 @@ pub async fn global_search(
             )
             SELECT
                 d.entity_type, d.entity_id, d.subtype, d.parent_id, d.is_pinned,
-                d.title_raw,
+                d.title_raw, d.thumbhash, d.preview_meta,
                 (
                     CASE WHEN d.title_norm LIKE $1 THEN 3.0 ELSE 1.0 END
                     + CASE WHEN d.is_pinned THEN 0.3 ELSE 0.0 END
@@ -161,7 +163,7 @@ pub async fn global_search(
             )
             SELECT
                 d.entity_type, d.entity_id, d.subtype, d.parent_id, d.is_pinned,
-                d.title_raw,
+                d.title_raw, d.thumbhash, d.preview_meta,
                 (
                     CASE WHEN d.title_norm LIKE $5 THEN 3.0 ELSE 0.0 END
                     + ts_rank_cd(d.tsv, q.stem_tsq || q.pref_tsq) * 2.0
@@ -199,6 +201,8 @@ pub async fn global_search(
                 parent_id: r.parent_id,
                 is_pinned: r.is_pinned,
                 title: r.title_raw,
+                thumbhash: r.thumbhash,
+                preview_meta: r.preview_meta,
                 score: r.score,
                 updated_at: r.updated_at,
             })

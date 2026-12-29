@@ -49,8 +49,8 @@
         }
     }
 
-    # Thumbnails WebP e capas já comprimidas: SEM re-compressão
-    @api_thumbs path /api/v1/thumbnails/* /api/v1/catalog/covers/*
+    # Thumbnails WebP, capas e backdrops já comprimidos: SEM re-compressão
+    @api_thumbs path /api/v1/thumbnails/* /api/v1/catalog/covers/* /api/v1/catalog/backdrops/*
     handle @api_thumbs {
         reverse_proxy api:3000
     }

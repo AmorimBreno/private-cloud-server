@@ -36,6 +36,10 @@ pub fn spawn_workers(state: AppState) {
                     if tick_count.is_multiple_of(60) {
                         cleanup_housekeeping(&sweeper_state).await;
                     }
+                    // Atualização diária de obras em exibição/lançamento (agenda "Em breve")
+                    if tick_count.is_multiple_of(1440) {
+                        enqueue_airing_catalog_refreshes(&sweeper_state).await;
+                    }
                 }
             }
         }
@@ -102,7 +106,7 @@ pub fn spawn_workers(state: AppState) {
                 }
             };
 
-            match claim_next_job(&catalog_state, &["sync_catalog_details"]).await {
+            match claim_next_job(&catalog_state, &["sync_catalog_details", "reverse_geocode_node"]).await {
                 Ok(Some(job)) => {
                     let job_state = catalog_state.clone();
                     tokio::spawn(async move {
@@ -170,6 +174,7 @@ async fn run_claimed_job(state: AppState, job: ClaimedJob) {
     let outcome = match job.job_type.as_str() {
         "process_media" => media::handle_process_media(&state, &job.payload).await,
         "sync_catalog_details" => media::handle_sync_catalog_details(&state, &job.payload).await,
+        "reverse_geocode_node" => media::handle_reverse_geocode_node(&state, &job.payload).await,
         other => Err(format!("Tipo de job desconhecido: {other}")),
     };
 
@@ -305,4 +310,63 @@ async fn cleanup_housekeeping(state: &AppState) {
         }
     })
     .await;
+}
+
+/// Re-enfileira atualização diária de obras em exibição/futuras para manter "Em breve"
+/// e "Episódio X saiu" sempre sincronizados com MAL e TMDB.
+async fn enqueue_airing_catalog_refreshes(state: &AppState) {
+    let rows: Vec<(Uuid, String, String, String)> = match sqlx::query_as(
+        r#"
+        SELECT id, provider, kind, external_id
+        FROM media_entries
+        WHERE deleted_at IS NULL
+          AND external_id IS NOT NULL
+          AND provider IN ('mal', 'tmdb')
+          AND user_status IN ('watching', 'plan_to_watch', 'on_hold')
+          AND (
+              lower(release_status) LIKE '%airing%'
+              OR lower(release_status) LIKE '%returning%'
+              OR lower(release_status) LIKE '%upcoming%'
+              OR lower(release_status) LIKE '%production%'
+              OR lower(release_status) LIKE '%not yet%'
+              OR next_release_at >= now() - interval '7 days'
+          )
+          AND (last_synced_external_at IS NULL OR last_synced_external_at < now() - interval '24 hours')
+        LIMIT 25
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await
+    {
+        Ok(r) => r,
+        Err(_) => return,
+    };
+
+    let mut enqueued = 0usize;
+    for (entry_id, provider, kind, external_id) in rows {
+        let inserted = sqlx::query(
+            r#"
+            INSERT INTO media_jobs (id, job_type, payload, priority)
+            VALUES ($1, 'sync_catalog_details', $2, 120)
+            "#,
+        )
+        .bind(Uuid::now_v7())
+        .bind(serde_json::json!({
+            "entry_id": entry_id,
+            "provider": provider,
+            "kind": kind,
+            "external_id": external_id,
+        }))
+        .execute(&state.pool)
+        .await
+        .is_ok();
+        if inserted {
+            enqueued += 1;
+        }
+    }
+
+    if enqueued > 0 {
+        tracing::info!(count = enqueued, "Atualização diária de catálogo enfileirada");
+        state.notify_catalog_worker();
+    }
 }

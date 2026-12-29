@@ -292,13 +292,24 @@ async fn handle_post_finish(
         old_storage_key = prev_key;
     }
 
+    let device_name: String = if let Some(did) = device_id {
+        sqlx::query_scalar("SELECT name FROM devices WHERE id = $1")
+            .bind(did)
+            .fetch_optional(&mut *tx)
+            .await?
+            .unwrap_or_else(|| "Dispositivo".to_string())
+    } else {
+        "Upload direto".to_string()
+    };
+
     let version: i64 = sqlx::query_scalar(
         r#"
         INSERT INTO nodes (
             id, parent_id, kind, name, mime_type, size_bytes,
-            storage_key, processing_state, is_attachment
+            storage_key, processing_state, is_attachment,
+            created_by_device_id, created_by_device_name
         )
-        VALUES ($1, $2, 'file', $3, $4, $5, $6, 'pending', $7)
+        VALUES ($1, $2, 'file', $3, $4, $5, $6, 'pending', $7, $8, $9)
         ON CONFLICT (id) DO UPDATE SET
             name = EXCLUDED.name,
             mime_type = EXCLUDED.mime_type,
@@ -311,8 +322,16 @@ async fn handle_post_finish(
             height = NULL,
             duration_ms = NULL,
             page_count = NULL,
+            preview_size_bytes = NULL,
+            thumb_size_bytes = NULL,
+            taken_at = NULL,
+            gps_lat = NULL,
+            gps_lng = NULL,
+            location_name = NULL,
             has_preview = FALSE,
             has_higher_quality = FALSE,
+            created_by_device_id = COALESCE(EXCLUDED.created_by_device_id, nodes.created_by_device_id),
+            created_by_device_name = COALESCE(EXCLUDED.created_by_device_name, nodes.created_by_device_name),
             version = nodes.version + 1,
             updated_at = now(),
             deleted_at = NULL,
@@ -328,18 +347,10 @@ async fn handle_post_finish(
     .bind(actual_size)
     .bind(&storage_key)
     .bind(is_attachment)
+    .bind(device_id)
+    .bind(&device_name)
     .fetch_one(&mut *tx)
     .await?;
-
-    let device_name: String = if let Some(did) = device_id {
-        sqlx::query_scalar("SELECT name FROM devices WHERE id = $1")
-            .bind(did)
-            .fetch_optional(&mut *tx)
-            .await?
-            .unwrap_or_else(|| "Dispositivo".to_string())
-    } else {
-        "Upload direto".to_string()
-    };
 
     sqlx::query(
         r#"
@@ -381,6 +392,7 @@ async fn handle_post_finish(
             "size_bytes": actual_size,
             "processing_state": "pending",
             "is_attachment": is_attachment,
+            "created_by_device_name": device_name,
             "version": version,
         }),
         device_id,

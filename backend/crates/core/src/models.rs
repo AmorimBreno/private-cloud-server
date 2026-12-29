@@ -77,6 +77,8 @@ pub struct NodeDto {
     pub name: String,
     pub mime_type: Option<String>,
     pub size_bytes: i64,
+    pub preview_size_bytes: Option<i64>,
+    pub thumb_size_bytes: Option<i64>,
     pub blake3_hash: Option<String>,
     pub processing_state: String,
     pub thumbhash: Option<String>,
@@ -84,6 +86,11 @@ pub struct NodeDto {
     pub height: Option<i32>,
     pub duration_ms: Option<i64>,
     pub page_count: Option<i32>,
+    pub taken_at: Option<DateTime<Utc>>,
+    pub gps_lat: Option<f64>,
+    pub gps_lng: Option<f64>,
+    pub location_name: Option<String>,
+    pub created_by_device_name: Option<String>,
     pub has_preview: bool,
     pub has_higher_quality: bool,
     pub is_attachment: bool,
@@ -133,8 +140,89 @@ pub struct SearchHitDto {
     pub parent_id: Option<Uuid>,
     pub is_pinned: bool,
     pub title: String,
+    pub thumbhash: Option<String>,
+    pub preview_meta: Value,
     pub score: f32,
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActivityEventDto {
+    pub id: Uuid,
+    pub entity_type: String,
+    pub entity_id: Uuid,
+    pub device_id: Option<Uuid>,
+    pub device_name: String,
+    pub action: String,
+    pub details: Value,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FilesStorageBreakdown {
+    pub bytes: i64,
+    pub file_count: i64,
+    pub folder_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotesStorageBreakdown {
+    pub bytes: i64,
+    pub note_count: i64,
+    pub attachment_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EntertainmentCountsByKind {
+    pub manga: i64,
+    pub anime: i64,
+    pub movie: i64,
+    pub series: i64,
+    pub book: i64,
+    pub game: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EntertainmentStorageBreakdown {
+    pub bytes: i64,
+    pub total_titles: i64,
+    pub by_kind: EntertainmentCountsByKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StorageOverviewDto {
+    pub server_name: String,
+    pub connected: bool,
+    pub disk_total_bytes: i64,
+    pub disk_used_bytes: i64,
+    pub disk_free_bytes: i64,
+    pub files: FilesStorageBreakdown,
+    pub notes: NotesStorageBreakdown,
+    pub entertainment: EntertainmentStorageBreakdown,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SidebarItemDto {
+    pub entity_type: String,
+    pub entity_id: Uuid,
+    pub subtype: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub icon: Option<String>,
+    pub thumbhash: Option<String>,
+    pub blake3_hash: Option<String>,
+    pub cover_rel_path: Option<String>,
+    pub folder_style: Option<Value>,
+    pub is_pinned: bool,
+    pub pinned_order: Option<i32>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HomeOverviewDto {
+    pub pinned: Vec<SidebarItemDto>,
+    pub recent: Vec<SidebarItemDto>,
+    pub recent_files: Vec<NodeDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

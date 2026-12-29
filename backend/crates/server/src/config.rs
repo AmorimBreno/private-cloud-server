@@ -10,6 +10,7 @@ pub struct Config {
     pub pg_password: String,
     pub pg_database: String,
     pub storage_root: PathBuf,
+    pub server_name: String,
     pub jwt_secret: String,
     pub tus_hook_secret: Option<String>,
     pub cors_allowed_origins: Vec<String>,
@@ -35,6 +36,10 @@ impl Config {
 
         let storage_root =
             PathBuf::from(env::var("STORAGE_ROOT").unwrap_or_else(|_| "/mnt/storage".to_string()));
+        let server_name = env::var("SERVER_NAME")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "Notebook de casa".to_string());
 
         let jwt_secret = env::var("JWT_SECRET")
             .map_err(|_| "Variável obrigatória JWT_SECRET não definida".to_string())?;
@@ -84,6 +89,7 @@ impl Config {
             pg_password,
             pg_database,
             storage_root,
+            server_name,
             jwt_secret,
             tus_hook_secret,
             cors_allowed_origins,

@@ -1,6 +1,7 @@
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use chrono::{DateTime, Utc};
+use cloud_core::models::PatchField;
 use cloud_core::SERVER_OP_SCHEMA_VERSION;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -60,6 +61,21 @@ pub struct CreateNoteRequest {
     pub title: String,
     pub icon: Option<String>,
     pub cover_node_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PatchNoteRequest {
+    pub title: Option<String>,
+    #[serde(default)]
+    pub parent_note_id: PatchField<Uuid>,
+    #[serde(default)]
+    pub icon: PatchField<String>,
+    #[serde(default)]
+    pub cover_node_id: PatchField<Uuid>,
+    pub is_pinned: Option<bool>,
+    #[serde(default)]
+    pub pinned_order: PatchField<i32>,
+    pub custom_props: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -164,6 +180,123 @@ pub async fn create_note(
 
     tx.commit().await?;
     Ok(Json(note))
+}
+
+pub async fn patch_note(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(note_id): Path<Uuid>,
+    Json(req): Json<PatchNoteRequest>,
+) -> AppResult<Json<NoteDto>> {
+    let mut tx = state.pool.begin().await?;
+
+    let (upd_parent, next_parent) = match req.parent_note_id {
+        PatchField::Absent => (false, None),
+        PatchField::Null => (true, None),
+        PatchField::Value(pid) => {
+            if pid == note_id {
+                return Err(AppError::BadRequest("Nota não pode ser pai de si mesma".to_string()));
+            }
+            (true, Some(pid))
+        }
+    };
+    let (upd_icon, next_icon) = match req.icon {
+        PatchField::Absent => (false, None),
+        PatchField::Null => (true, None),
+        PatchField::Value(v) => (true, Some(v)),
+    };
+    let (upd_cover, next_cover) = match req.cover_node_id {
+        PatchField::Absent => (false, None),
+        PatchField::Null => (true, None),
+        PatchField::Value(v) => (true, Some(v)),
+    };
+    let (upd_porder, next_porder) = match req.pinned_order {
+        PatchField::Absent => (false, None),
+        PatchField::Null => (true, None),
+        PatchField::Value(v) => (true, Some(v)),
+    };
+
+    let note = sqlx::query_as::<_, NoteDto>(
+        r#"
+        UPDATE notes
+        SET title = COALESCE($2, title),
+            parent_note_id = CASE WHEN $3::bool THEN $4 ELSE parent_note_id END,
+            icon = CASE WHEN $5::bool THEN $6 ELSE icon END,
+            cover_node_id = CASE WHEN $7::bool THEN $8 ELSE cover_node_id END,
+            is_pinned = COALESCE($9, is_pinned),
+            pinned_order = CASE WHEN $10::bool THEN $11 ELSE pinned_order END,
+            custom_props = CASE
+                WHEN $12::jsonb IS NOT NULL THEN jsonb_strip_nulls(custom_props || $12::jsonb)
+                ELSE custom_props
+            END,
+            version = version + 1,
+            updated_at = now()
+        WHERE id = $1 AND deleted_at IS NULL
+        RETURNING id, parent_note_id, kind, title, icon, cover_node_id, is_pinned, version, last_opened_at, created_at, updated_at
+        "#,
+    )
+    .bind(note_id)
+    .bind(req.title.as_deref().map(str::trim))
+    .bind(upd_parent)
+    .bind(next_parent)
+    .bind(upd_icon)
+    .bind(next_icon)
+    .bind(upd_cover)
+    .bind(next_cover)
+    .bind(req.is_pinned)
+    .bind(upd_porder)
+    .bind(next_porder)
+    .bind(&req.custom_props)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound("Nota não encontrada".to_string()))?;
+
+    append_sync_event(
+        &mut tx,
+        "note",
+        note.id,
+        "upsert",
+        SERVER_OP_SCHEMA_VERSION,
+        serde_json::to_value(&note).unwrap_or_else(|_| json!({})),
+        Some(auth.device_id),
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(Json(note))
+}
+
+pub async fn delete_note(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(note_id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    let affected = sqlx::query(
+        "UPDATE notes SET deleted_at = now(), version = version + 1, updated_at = now() WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(note_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+
+    if affected == 0 {
+        return Err(AppError::NotFound("Nota não encontrada".to_string()));
+    }
+
+    let seq = append_sync_event(
+        &mut tx,
+        "note",
+        note_id,
+        "delete",
+        SERVER_OP_SCHEMA_VERSION,
+        json!({ "id": note_id, "deleted": true }),
+        Some(auth.device_id),
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(Json(json!({ "deleted_id": note_id, "sync_seq": seq })))
 }
 
 pub async fn list_blocks(
@@ -306,6 +439,39 @@ pub async fn create_link(
 
     tx.commit().await?;
     Ok(Json(link))
+}
+
+pub async fn delete_link(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(link_id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    let affected = sqlx::query(
+        "UPDATE entity_links SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(link_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+
+    if affected == 0 {
+        return Err(AppError::NotFound("Link não encontrado".to_string()));
+    }
+
+    let seq = append_sync_event(
+        &mut tx,
+        "entity_link",
+        link_id,
+        "delete",
+        SERVER_OP_SCHEMA_VERSION,
+        json!({ "id": link_id, "deleted": true }),
+        Some(auth.device_id),
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(Json(json!({ "deleted_id": link_id, "sync_seq": seq })))
 }
 
 /// Retorna tanto links saindo quanto backlinks chegando à entidade.

@@ -4,26 +4,25 @@ O backend vive em `backend/` estruturado como um **Cargo Workspace** preparado p
 
 ```text
 backend/
-├── Cargo.toml                  # Workspace: crates/core + crates/server
-├── Dockerfile                  # Multi-stage cargo-chef + Debian Bookworm Slim (+ ffmpeg, poppler-utils)
+├── Cargo.toml                  # Workspace: crates/core + crates/server ([profile.release] thin LTO)
+├── Cargo.lock                  # Dependências travadas para cache rápido do cargo-chef
+├── Dockerfile                  # Multi-stage cargo-chef + Debian Bookworm Slim (+ ffmpeg, poppler-utils, webp)
 └── crates/
-    ├── core/                   # DTOs compartilhados, envelopes de Sync, versões de schema
-    └── server/                 # API Axum, migrations SQLx, hooks tusd e worker media_jobs
+    ├── core/                   # DTOs compartilhados, PatchField<T>, envelopes de Sync, versões de schema
+    └── server/                 # API Axum, migrations SQLx (0001–0003), hooks tusd e workers media/catalog
 ```
 
 ---
 
-## 1. Schema PostgreSQL (`0001_initial_schema.sql`)
+## 1. Migrations PostgreSQL (`0001` → `0003`)
 
-Todas as tabelas da v1.0 → v1.2 já nascem consistentes numa única migration inicial:
-
-* **Identidade e Dispositivos:** `users` (senha `Argon2id`), `devices` (`refresh_token_hash` SHA-256 + `app_version` + revogação individual), `activity_events`.
-* **Drive & Metadados Customizados:** `nodes` (`storage_key` imutável, `folder_style JSONB`, `extracted_metadata JSONB`, `custom_props JSONB` com índice `GIN`, `blake3_hash`, `thumbhash`, dimensões e `processing_state`), `property_definitions`, `people`, `node_people`.
-* **Anotações & Cadernos:** `notes` (`kind = 'notion' | 'handwritten'`), `note_blocks` (`parent_block_id`, `sort_key` com tie-breaker, `base_version`), `handwritten_pages` (apontando para blob binário + preview WebP via `node_id`).
-* **Entretenimento:** `media_entries`, `media_seasons`, `media_episodes`, `catalog_cache`.
-* **Grafo Global:** `entity_links` (arestas polimórficas bidirecionais com índices nas duas direções).
-* **Sync Sem Perda de Eventos:** `sync_events` (append-only gravado sob `pg_advisory_xact_lock`, com tombstones e paginação), `applied_ops` (idempotência por `op_id`), `sync_quarantine` (quarentena zero-perda).
-* **Worker Assíncrono:** `media_jobs` (padrão *lease* `locked_until` + backoff + dead-letter) e `app_releases` (manifesto de auto-update com trava `op_schema_version`).
+* **`0001_initial_schema.sql`** — Schema fundacional: `users` (`Argon2id`), `devices` (`refresh_token_hash` SHA-256), `nodes`, `property_definitions`, `people`, `node_people`, `notes`, `note_blocks`, `handwritten_pages`, `media_entries`, `media_seasons`, `media_episodes`, `catalog_cache`, `entity_links`, `activity_events`, `sync_events`, `applied_ops`, `sync_quarantine`, `media_jobs`, `app_releases`.
+* **`0002_tree_search_and_perf.sql`** — Integridade da árvore (`CHECK` + `ON DELETE RESTRICT` + `deleted_by_ancestor_id`), índices Index-Only Scan (`idx_nodes_parent_sort_visible`, `idx_nodes_parent_previews_inc`), `jsonb_ops`, Busca Global PT-BR (`search_documents` com `pt_unaccent` + `pg_trgm` + `text_pattern_ops`) e tuning de `autovacuum` para PG 16 em 512 MB / SSD.
+* **`0003_ui_v2_features.sql`** — Suporte completo ao design v2:
+  * **Drive & Galeria:** `preview_size_bytes`, `thumb_size_bytes`, `taken_at`, `gps_lat`/`gps_lng`, `location_name`, `created_by_device_id`/`created_by_device_name` e índice parcial `idx_nodes_parent_gallery`.
+  * **Estante (Livros & Mangás):** provedores `openlibrary` / `google_books`, `authors[]`, `release_year`, `total_pages`, `isbn`, `publisher`, `current_volume`, `current_page`, `spine_style JSONB`, `shelf_order` e tabela `shelf_decorations` (enfeites da estante sincronizáveis).
+  * **Assistir (Filmes, Séries & Animes):** `external_rating`, `genres[]`, `studio`, `episode_runtime_min`, `backdrop_rel_path`/`backdrop_thumbhash`, `watch_providers JSONB`, `cast_members JSONB`, `similar_items JSONB`, `notify_releases`, `next_release_at`/`next_release_label`, `media_episodes.runtime_min` e `dismissed_recommendations`.
+  * **Menções `@` em Anotações:** `thumbhash` e `preview_meta JSONB` diretamente em `search_documents` (autocomplete rico sem queries N+1).
 
 ---
 
@@ -31,22 +30,26 @@ Todas as tabelas da v1.0 → v1.2 já nascem consistentes numa única migration 
 
 | Grupo | Rota | Função |
 | :--- | :--- | :--- |
-| **Saúde** | `GET /api/v1/health` | Verifica `SELECT 1` no Postgres e acesso/sentinela em `STORAGE_ROOT`. |
-| **Auth** | `POST /api/v1/auth/setup` | Cria o usuário dono (funciona apenas 1 vez quando `users` está vazio). |
-| **Auth** | `POST /api/v1/auth/login` | Valida `Argon2id`, registra/atualiza `device_id`, emite JWT + refresh token. |
-| **Auth** | `POST /api/v1/auth/refresh` | Rotaciona refresh token opaco validando `device_id` não revogado. |
-| **Auth** | `GET /api/v1/devices` / `DELETE /api/v1/devices/:id` | Lista e revoga sessões por dispositivo. |
-| **Arquivos** | `GET /api/v1/nodes` / `POST /api/v1/nodes/folders` / `PATCH /api/v1/nodes/:id` / `DELETE /api/v1/nodes/:id` | Árvore de pastas/arquivos com `item_count` e até 3 `preview_hashes` calculados via `LATERAL JOIN`, estilo de pasta e `custom_props`. |
-| **Arquivos** | `GET /api/v1/nodes/:id/content` | Download/streaming sob demanda com `ETag` (`BLAKE3`) e `HTTP Range (206)`. |
-| **Previews** | `GET /api/v1/thumbnails/:hash/:variant` | Serve `thumb.webp` (Nível 2) ou `preview.webp` (Nível 3) com `Cache-Control: immutable`. |
-| **Metadados** | `GET/POST/PATCH/DELETE /api/v1/properties` | Gerencia `property_definitions` por pasta. |
-| **Anotações** | `GET/POST/PATCH/DELETE /api/v1/notes` & `/notes/:id/blocks` | Páginas Notion, blocos e vínculos no grafo `entity_links`. |
-| **Entretenimento** | `GET /api/v1/catalog/search` | Busca no **Jikan v4 (MAL)** ou **TMDB v3** com cache local. |
-| **Entretenimento** | `GET/POST/PATCH/DELETE /api/v1/entertainment` | Gerencia obras, progresso e enfileira importação assíncrona de temporadas/episódios. |
-| **Sync** | `POST /api/v1/sync/push` | Recebe lote de `outbox_ops`, aplica idempotência (`applied_ops`), valida `base_version`, executa upcasters se necessário e joga erros inesperados em `sync_quarantine`. |
-| **Sync** | `GET /api/v1/sync/pull?since=N&limit=500` | Retorna eventos ordenados de `sync_events` + `next_seq` + `has_more`. |
-| **Releases** | `GET /api/v1/app/releases/latest?platform=windows\|android` | Retorna manifesto mais recente cujo `op_schema_version <= SERVER_OP_SCHEMA_VERSION`. |
-| **Interno** | `POST /internal/tus-hooks` | Webhook exclusivo na rede Docker para `tusd` (`pre-create` valida JWT; `post-finish` move arquivo, limpa `.info`, registra nó e enfileira `media_jobs`). |
+| **Saúde** | `GET /api/v1/health` | Verifica `SELECT 1` no Postgres e sentinela em `STORAGE_ROOT` (async, timeout 3s). |
+| **Sistema & Home** | `GET /api/v1/system/storage` | Uso real do disco (`statvfs`) + breakdown por módulo (**Arquivos**, **Anotações**, **Entretenimento** por tipo). |
+| **Sistema & Home** | `GET /api/v1/home/overview` & `POST /api/v1/home/opened` | Sidebar unificada (**Fixados** e **Recentes** cross-module) + feed **Hoje / Ontem** + registro de abertura (`last_opened_at`). |
+| **Busca & Menções `@`** | `GET /api/v1/search?q=...&types=...` | Busca global PT-BR em 2 fases (`< 10 ms`) com `thumbhash` e `preview_meta` para autocomplete `@` nas notas. |
+| **Auth** | `POST /api/v1/auth/{setup,login,refresh,logout}` & `GET/DELETE /api/v1/devices` | Sessão por dispositivo com cache em memória (TTL 120s + invalidação imediata) e `Argon2id` em `spawn_blocking`. |
+| **Arquivos & Galeria** | `GET /api/v1/nodes` (`?parent_id&limit&cursor&sort_by&sort_dir&media_only&kind&mime_prefix`) | Listagem paginada keyset (Index-Only Scan) + Modo Galeria masonry (`media_only=true`) e filtros/ordenação. |
+| **Arquivos** | `POST /api/v1/nodes/folders` · `GET/PATCH/DELETE /api/v1/nodes/{id}` · `POST /nodes/{id}/{restore,copy}` | CRUD completo, proteção anti-ciclo `WITH RECURSIVE`, cópia instantânea reaproveitando `blake3_hash`, lixeira reversível. |
+| **Arquivos** | `GET /api/v1/nodes/{id}/{activity,breadcrumbs,stats}` | Trilha de **Atividade** por dispositivo, breadcrumbs e estatísticas recursivas. |
+| **Streaming & Previews** | `GET/HEAD /api/v1/nodes/{id}/content` · `GET /api/v1/thumbnails/{hash}/{thumb\|preview}` | Streaming 256 KiB com `HTTP Range (206)` + `ETag` (`304`); thumbnails com LRU zero-copy em RAM e `304 Not Modified`. |
+| **Metadados** | `GET/POST /api/v1/properties` | Colunas customizadas por pasta com herança recursiva (`inherit_to_subfolders`). |
+| **Anotações & Grafo** | `GET/POST /api/v1/notes` · `PATCH/DELETE /api/v1/notes/{id}` · `GET/POST /notes/{id}/blocks` · `GET/POST/DELETE /links` | Páginas Notion, blocos com `plain_text` indexado e grafo bidirecional `entity_links` (`@` menções / backlinks). |
+| **Entretenimento (Catálogo)** | `GET /api/v1/catalog/search?kind=anime\|manga\|movie\|series\|book&q=...` | Busca ao vivo em **Jikan v4 (MAL)**, **TMDB v3 (pt-BR)** e **Open Library (livros)** com cache no Postgres. |
+| **Entretenimento (Mídia)** | `GET /api/v1/catalog/{covers,backdrops}/{id}` | Capas e backdrops widescreen WebP cacheados localmente com `ETag` (`304`). |
+| **Entretenimento (CRUD)** | `GET/POST /api/v1/entertainment` · `GET/PATCH/DELETE /api/v1/entertainment/{id}` | Estante (`?group=shelf`), Assistir (`?group=watch`), detalhes completos com tempo restante (`faltam X · Y min`), elenco e onde assistir. |
+| **Entretenimento (Progresso)** | `POST /api/v1/entertainment/{id}/advance` · `GET/PATCH /entertainment/{id}/episodes/{ep_id}` | Botão 1-clique `✓ Vi o ep. X` / `+ página` / `✓ Terminei` e marcação individual de episódios. |
+| **Entretenimento (Feed)** | `GET /api/v1/entertainment/{upcoming,recommendations}` · `POST /recommendations/dismiss` | Agenda **Em breve** (com sino 🔔 + atualização diária automática), recomendações **Para você** e dispensa `X` sincronizada. |
+| **Estante (Enfeites)** | `GET/POST /api/v1/entertainment/shelf/decorations` · `DELETE /shelf/decorations/{id}` | Enfeites decorativos da estante (relógio, gatinho, planta) sincronizados entre dispositivos. |
+| **Sync** | `POST /api/v1/sync/push` & `GET /api/v1/sync/pull?since=N&limit=500` | Chunks de 100 ops com `SAVEPOINT`, idempotência atômica (`applied_ops`), quarentena zero-perda e pull comprimido `zstd`/`gzip`. |
+| **Releases** | `POST /api/v1/app/releases` · `GET /api/v1/app/releases/latest` · `GET /releases/{id}/download` | Manifesto de auto-update com trava `op_schema_version` e download `Range 206`. |
+| **Interno (`tusd`)** | `POST /internal/tus-hooks` | Webhook na rede Docker validado por `X-Tus-Hook-Secret` (injetado pelo Caddy), com extração EXIF/GPS + reverse geocoding assíncrono. |
 
 ---
 

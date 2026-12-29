@@ -512,9 +512,27 @@ async fn execute_entity_op(
                 .get("current_progress")
                 .and_then(Value::as_i64)
                 .map(|v| v as i32);
+            let current_volume_opt = payload
+                .get("current_volume")
+                .and_then(Value::as_i64)
+                .map(|v| v as i32);
+            let current_page_opt = payload
+                .get("current_page")
+                .and_then(Value::as_i64)
+                .map(|v| v as i32);
+            let total_pages_opt = payload
+                .get("total_pages")
+                .and_then(Value::as_i64)
+                .map(|v| v as i32);
             let progress_unit_opt = payload.get("progress_unit").and_then(Value::as_str);
             let rating_opt = payload.get("rating").and_then(Value::as_f64).map(|r| r as f32);
             let is_pinned_opt = payload.get("is_pinned").and_then(Value::as_bool);
+            let notify_releases_opt = payload.get("notify_releases").and_then(Value::as_bool);
+            let spine_style_opt = payload.get("spine_style").cloned();
+            let shelf_order_opt = payload
+                .get("shelf_order")
+                .and_then(Value::as_i64)
+                .map(|v| v as i32);
 
             // UPDATE parcial seguro: nunca sobrescreve título/campos omitidos por defaults!
             let ver: i64 = if current_ver.is_some() {
@@ -525,9 +543,15 @@ async fn execute_entity_op(
                         user_status = COALESCE($3, user_status),
                         current_season = COALESCE($4, current_season),
                         current_progress = COALESCE($5, current_progress),
-                        progress_unit = COALESCE($6, progress_unit),
-                        rating = COALESCE($7, rating),
-                        is_pinned = COALESCE($8, is_pinned),
+                        current_volume = COALESCE($6, current_volume),
+                        current_page = COALESCE($7, current_page),
+                        total_pages = COALESCE($8, total_pages),
+                        progress_unit = COALESCE($9, progress_unit),
+                        rating = COALESCE($10, rating),
+                        is_pinned = COALESCE($11, is_pinned),
+                        notify_releases = COALESCE($12, notify_releases),
+                        spine_style = COALESCE($13, spine_style),
+                        shelf_order = COALESCE($14, shelf_order),
                         version = version + 1,
                         updated_at = now(),
                         deleted_at = NULL
@@ -540,17 +564,27 @@ async fn execute_entity_op(
                 .bind(user_status_opt)
                 .bind(current_season_opt)
                 .bind(current_progress_opt)
+                .bind(current_volume_opt)
+                .bind(current_page_opt)
+                .bind(total_pages_opt)
                 .bind(progress_unit_opt)
                 .bind(rating_opt)
                 .bind(is_pinned_opt)
+                .bind(notify_releases_opt)
+                .bind(&spine_style_opt)
+                .bind(shelf_order_opt)
                 .fetch_one(&mut **tx)
                 .await
                 .map_err(|e| e.to_string())?
             } else {
                 sqlx::query_scalar(
                     r#"
-                    INSERT INTO media_entries (id, kind, title, user_status, current_season, current_progress, progress_unit, rating, is_pinned)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                    INSERT INTO media_entries (
+                        id, kind, title, user_status, current_season, current_progress,
+                        current_volume, current_page, total_pages, progress_unit,
+                        rating, is_pinned, notify_releases, spine_style, shelf_order
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
                     RETURNING version
                     "#,
                 )
@@ -560,9 +594,15 @@ async fn execute_entity_op(
                 .bind(user_status_opt.unwrap_or("watching"))
                 .bind(current_season_opt.unwrap_or(1))
                 .bind(current_progress_opt.unwrap_or(0))
+                .bind(current_volume_opt.unwrap_or(1))
+                .bind(current_page_opt.unwrap_or(0))
+                .bind(total_pages_opt)
                 .bind(progress_unit_opt.unwrap_or("ep"))
                 .bind(rating_opt)
                 .bind(is_pinned_opt.unwrap_or(false))
+                .bind(notify_releases_opt.unwrap_or(false))
+                .bind(spine_style_opt.unwrap_or_else(|| json!({})))
+                .bind(shelf_order_opt)
                 .fetch_one(&mut **tx)
                 .await
                 .map_err(|e| e.to_string())?
@@ -865,6 +905,112 @@ async fn execute_entity_op(
             .bind(target_type)
             .bind(target_id)
             .bind(relation_type)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+            Ok(OpOutcome::Applied {
+                server_version: 1,
+                event_action: "upsert",
+                event_payload: payload.clone(),
+            })
+        }
+        ("entity_link", "delete") => {
+            let _ = sqlx::query("UPDATE entity_links SET deleted_at = now() WHERE id = $1")
+                .bind(op.entity_id)
+                .execute(&mut **tx)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(OpOutcome::Applied {
+                server_version: 1,
+                event_action: "delete",
+                event_payload: json!({ "id": op.entity_id, "deleted": true }),
+            })
+        }
+        ("shelf_decoration", "upsert") => {
+            let shelf_group = payload
+                .get("shelf_group")
+                .and_then(Value::as_str)
+                .unwrap_or("reading");
+            let decoration_key = payload
+                .get("decoration_key")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "decoration_key ausente em shelf_decoration".to_string())?;
+            let position_index = payload
+                .get("position_index")
+                .and_then(Value::as_i64)
+                .unwrap_or(0) as i32;
+            let metadata = payload.get("metadata").cloned().unwrap_or_else(|| json!({}));
+
+            let ver: i64 = sqlx::query_scalar(
+                r#"
+                INSERT INTO shelf_decorations (id, shelf_group, decoration_key, position_index, metadata)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT (id) DO UPDATE SET
+                    shelf_group = EXCLUDED.shelf_group,
+                    decoration_key = EXCLUDED.decoration_key,
+                    position_index = EXCLUDED.position_index,
+                    metadata = EXCLUDED.metadata,
+                    version = shelf_decorations.version + 1,
+                    updated_at = now(),
+                    deleted_at = NULL
+                RETURNING version
+                "#,
+            )
+            .bind(op.entity_id)
+            .bind(shelf_group)
+            .bind(decoration_key)
+            .bind(position_index)
+            .bind(&metadata)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+            Ok(OpOutcome::Applied {
+                server_version: ver,
+                event_action: "upsert",
+                event_payload: payload.clone(),
+            })
+        }
+        ("shelf_decoration", "delete") => {
+            let ver: Option<i64> = sqlx::query_scalar(
+                "UPDATE shelf_decorations SET deleted_at = now(), version = version + 1, updated_at = now() WHERE id = $1 RETURNING version",
+            )
+            .bind(op.entity_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(OpOutcome::Applied {
+                server_version: ver.unwrap_or(1),
+                event_action: "delete",
+                event_payload: json!({ "id": op.entity_id, "deleted": true }),
+            })
+        }
+        ("dismissed_recommendation", "upsert") => {
+            let provider = payload
+                .get("provider")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "provider ausente".to_string())?;
+            let kind = payload
+                .get("kind")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "kind ausente".to_string())?;
+            let external_id = payload
+                .get("external_id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "external_id ausente".to_string())?;
+
+            let _ = sqlx::query(
+                r#"
+                INSERT INTO dismissed_recommendations (id, provider, kind, external_id)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (provider, kind, external_id) DO UPDATE SET dismissed_at = now()
+                "#,
+            )
+            .bind(op.entity_id)
+            .bind(provider)
+            .bind(kind)
+            .bind(external_id)
             .execute(&mut **tx)
             .await
             .map_err(|e| e.to_string())?;

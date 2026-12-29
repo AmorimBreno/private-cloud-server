@@ -13,7 +13,9 @@ use axum::Json;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use chrono::{DateTime, Utc};
-use cloud_core::models::{BreadcrumbDto, FolderStatsDto, NodeDto, NodesPageDto, PatchField};
+use cloud_core::models::{
+    ActivityEventDto, BreadcrumbDto, FolderStatsDto, NodeDto, NodesPageDto, PatchField,
+};
 use cloud_core::SERVER_OP_SCHEMA_VERSION;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -25,6 +27,7 @@ use uuid::Uuid;
 
 use crate::auth::AuthUser;
 use crate::error::{AppError, AppResult};
+use crate::routes::system::record_activity;
 use crate::state::AppState;
 use crate::sync_log::{append_sync_event, TREE_MOVE_ADVISORY_KEY};
 
@@ -39,6 +42,8 @@ struct NodeRow {
     name: String,
     mime_type: Option<String>,
     size_bytes: i64,
+    preview_size_bytes: Option<i64>,
+    thumb_size_bytes: Option<i64>,
     blake3_hash: Option<String>,
     processing_state: String,
     thumbhash: Option<String>,
@@ -46,6 +51,11 @@ struct NodeRow {
     height: Option<i32>,
     duration_ms: Option<i64>,
     page_count: Option<i32>,
+    taken_at: Option<DateTime<Utc>>,
+    gps_lat: Option<f64>,
+    gps_lng: Option<f64>,
+    location_name: Option<String>,
+    created_by_device_name: Option<String>,
     has_preview: bool,
     has_higher_quality: bool,
     is_attachment: bool,
@@ -72,6 +82,8 @@ impl From<NodeRow> for NodeDto {
             name: r.name,
             mime_type: r.mime_type,
             size_bytes: r.size_bytes,
+            preview_size_bytes: r.preview_size_bytes,
+            thumb_size_bytes: r.thumb_size_bytes,
             blake3_hash: r.blake3_hash,
             processing_state: r.processing_state,
             thumbhash: r.thumbhash,
@@ -79,6 +91,11 @@ impl From<NodeRow> for NodeDto {
             height: r.height,
             duration_ms: r.duration_ms,
             page_count: r.page_count,
+            taken_at: r.taken_at,
+            gps_lat: r.gps_lat,
+            gps_lng: r.gps_lng,
+            location_name: r.location_name,
+            created_by_device_name: r.created_by_device_name,
             has_preview: r.has_preview,
             has_higher_quality: r.has_higher_quality,
             is_attachment: r.is_attachment,
@@ -121,6 +138,38 @@ pub struct ListNodesQuery {
     #[serde(default = "default_nodes_limit")]
     pub limit: i64,
     pub cursor: Option<String>,
+    /// `default` | `name` | `updated_at` | `size_bytes` | `taken_at`
+    pub sort_by: Option<String>,
+    /// `asc` | `desc`
+    pub sort_dir: Option<String>,
+    /// Modo Galeria: retorna apenas imagens e vídeos (usa índice `idx_nodes_parent_gallery`).
+    #[serde(default)]
+    pub media_only: bool,
+    /// Filtro opcional por tipo (`folder` | `file`)
+    pub kind: Option<String>,
+    /// Prefixo MIME opcional (ex.: `image/`, `video/`, `application/pdf`)
+    pub mime_prefix: Option<String>,
+    /// Offset usado apenas quando ordenação customizada ou filtros extras estão ativos.
+    #[serde(default)]
+    pub offset: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CopyNodeRequest {
+    pub target_parent_id: Option<Uuid>,
+    pub new_name: Option<String>,
+}
+
+#[derive(Debug, FromRow)]
+struct ActivityRow {
+    id: Uuid,
+    entity_type: String,
+    entity_id: Uuid,
+    device_id: Option<Uuid>,
+    device_name: String,
+    action: String,
+    details: Value,
+    created_at: DateTime<Utc>,
 }
 
 fn default_nodes_limit() -> i64 {
@@ -216,6 +265,7 @@ fn encode_cursor(node: &NodeDto) -> String {
 
 /// Lista itens de uma pasta com paginação keyset (`limit` default 200, máx 500),
 /// queries separadas `IS NULL` vs `= $1` e `LATERAL` em Index-Only Scan.
+/// Suporta também Modo Galeria (`media_only=true`) e ordenação/filtros opcionais.
 pub async fn list_nodes(
     State(state): State<AppState>,
     _auth: AuthUser,
@@ -223,6 +273,24 @@ pub async fn list_nodes(
 ) -> AppResult<Json<NodesPageDto>> {
     let limit = query.limit.clamp(1, 500);
     let fetch_limit = limit + 1;
+
+    let has_custom_query = query.media_only
+        || query.kind.is_some()
+        || query.mime_prefix.is_some()
+        || query
+            .sort_by
+            .as_deref()
+            .is_some_and(|s| !s.is_empty() && s != "default")
+        || query
+            .sort_dir
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("desc"))
+        || query.offset > 0;
+
+    if has_custom_query {
+        return list_nodes_filtered(&state, &query, limit, fetch_limit).await;
+    }
+
     let cursor = match query.cursor.as_deref() {
         Some(raw) if !raw.is_empty() => Some(decode_cursor(raw)?),
         _ => None,
@@ -234,8 +302,10 @@ pub async fn list_nodes(
                 r#"
                 SELECT
                     n.id, n.parent_id, n.kind, n.name, n.mime_type, n.size_bytes,
-                    n.blake3_hash, n.processing_state, n.thumbhash, n.width, n.height,
-                    n.duration_ms, n.page_count, n.has_preview, n.has_higher_quality,
+                    n.preview_size_bytes, n.thumb_size_bytes, n.blake3_hash, n.processing_state,
+                    n.thumbhash, n.width, n.height, n.duration_ms, n.page_count,
+                    n.taken_at, n.gps_lat, n.gps_lng, n.location_name, n.created_by_device_name,
+                    n.has_preview, n.has_higher_quality,
                     n.is_attachment, n.is_pinned, n.pinned_order, n.folder_style,
                     n.extracted_metadata, n.custom_props, n.version, n.last_opened_at,
                     n.created_at, n.updated_at, n.deleted_at,
@@ -276,8 +346,10 @@ pub async fn list_nodes(
                 r#"
                 SELECT
                     n.id, n.parent_id, n.kind, n.name, n.mime_type, n.size_bytes,
-                    n.blake3_hash, n.processing_state, n.thumbhash, n.width, n.height,
-                    n.duration_ms, n.page_count, n.has_preview, n.has_higher_quality,
+                    n.preview_size_bytes, n.thumb_size_bytes, n.blake3_hash, n.processing_state,
+                    n.thumbhash, n.width, n.height, n.duration_ms, n.page_count,
+                    n.taken_at, n.gps_lat, n.gps_lng, n.location_name, n.created_by_device_name,
+                    n.has_preview, n.has_higher_quality,
                     n.is_attachment, n.is_pinned, n.pinned_order, n.folder_style,
                     n.extracted_metadata, n.custom_props, n.version, n.last_opened_at,
                     n.created_at, n.updated_at, n.deleted_at,
@@ -325,8 +397,10 @@ pub async fn list_nodes(
                 r#"
                 SELECT
                     n.id, n.parent_id, n.kind, n.name, n.mime_type, n.size_bytes,
-                    n.blake3_hash, n.processing_state, n.thumbhash, n.width, n.height,
-                    n.duration_ms, n.page_count, n.has_preview, n.has_higher_quality,
+                    n.preview_size_bytes, n.thumb_size_bytes, n.blake3_hash, n.processing_state,
+                    n.thumbhash, n.width, n.height, n.duration_ms, n.page_count,
+                    n.taken_at, n.gps_lat, n.gps_lng, n.location_name, n.created_by_device_name,
+                    n.has_preview, n.has_higher_quality,
                     n.is_attachment, n.is_pinned, n.pinned_order, n.folder_style,
                     n.extracted_metadata, n.custom_props, n.version, n.last_opened_at,
                     n.created_at, n.updated_at, n.deleted_at,
@@ -368,8 +442,10 @@ pub async fn list_nodes(
                 r#"
                 SELECT
                     n.id, n.parent_id, n.kind, n.name, n.mime_type, n.size_bytes,
-                    n.blake3_hash, n.processing_state, n.thumbhash, n.width, n.height,
-                    n.duration_ms, n.page_count, n.has_preview, n.has_higher_quality,
+                    n.preview_size_bytes, n.thumb_size_bytes, n.blake3_hash, n.processing_state,
+                    n.thumbhash, n.width, n.height, n.duration_ms, n.page_count,
+                    n.taken_at, n.gps_lat, n.gps_lng, n.location_name, n.created_by_device_name,
+                    n.has_preview, n.has_higher_quality,
                     n.is_attachment, n.is_pinned, n.pinned_order, n.folder_style,
                     n.extracted_metadata, n.custom_props, n.version, n.last_opened_at,
                     n.created_at, n.updated_at, n.deleted_at,
@@ -434,6 +510,117 @@ pub async fn list_nodes(
     }))
 }
 
+async fn list_nodes_filtered(
+    state: &AppState,
+    query: &ListNodesQuery,
+    limit: i64,
+    fetch_limit: i64,
+) -> AppResult<Json<NodesPageDto>> {
+    let sort_key = match query.sort_by.as_deref() {
+        Some("name") => "name",
+        Some("updated_at") => "updated_at",
+        Some("size_bytes") => "size_bytes",
+        Some("taken_at") => "taken_at",
+        _ if query.media_only => "taken_at",
+        _ => "default",
+    };
+    let desc = match query.sort_dir.as_deref() {
+        Some(d) if d.eq_ignore_ascii_case("desc") => true,
+        Some(d) if d.eq_ignore_ascii_case("asc") => false,
+        _ => matches!(sort_key, "updated_at" | "size_bytes" | "taken_at"),
+    };
+
+    let order_clause = match (sort_key, desc) {
+        ("name", false) => "n.kind DESC, n.name ASC, n.id ASC",
+        ("name", true) => "n.kind DESC, n.name DESC, n.id DESC",
+        ("updated_at", false) => "n.kind DESC, n.updated_at ASC, n.id ASC",
+        ("updated_at", true) => "n.kind DESC, n.updated_at DESC, n.id DESC",
+        ("size_bytes", false) => "n.kind DESC, n.size_bytes ASC, n.id ASC",
+        ("size_bytes", true) => "n.kind DESC, n.size_bytes DESC, n.id DESC",
+        ("taken_at", false) => "COALESCE(n.taken_at, n.created_at) ASC, n.id ASC",
+        ("taken_at", true) => "COALESCE(n.taken_at, n.created_at) DESC, n.id ASC",
+        (_, false) => "n.kind DESC, n.name ASC, n.id ASC",
+        (_, true) => "n.kind DESC, n.name DESC, n.id DESC",
+    };
+
+    let parent_clause = if query.parent_id.is_some() {
+        "n.parent_id = $1"
+    } else {
+        "n.parent_id IS NULL"
+    };
+    let mime_like = query
+        .mime_prefix
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|p| format!("{p}%"));
+    let offset = query.offset.max(0);
+
+    let sql = format!(
+        r#"
+        SELECT
+            n.id, n.parent_id, n.kind, n.name, n.mime_type, n.size_bytes,
+            n.preview_size_bytes, n.thumb_size_bytes, n.blake3_hash, n.processing_state,
+            n.thumbhash, n.width, n.height, n.duration_ms, n.page_count,
+            n.taken_at, n.gps_lat, n.gps_lng, n.location_name, n.created_by_device_name,
+            n.has_preview, n.has_higher_quality,
+            n.is_attachment, n.is_pinned, n.pinned_order, n.folder_style,
+            n.extracted_metadata, n.custom_props, n.version, n.last_opened_at,
+            n.created_at, n.updated_at, n.deleted_at,
+            COALESCE(stats.item_count, 0) AS item_count,
+            COALESCE(stats.preview_hashes, ARRAY[]::TEXT[]) AS preview_hashes
+        FROM nodes n
+        LEFT JOIN LATERAL (
+            SELECT
+                (SELECT COUNT(*) FROM nodes c
+                 WHERE c.parent_id = n.id AND c.deleted_at IS NULL AND c.is_attachment = FALSE) AS item_count,
+                ARRAY(
+                    SELECT c.blake3_hash
+                    FROM nodes c
+                    WHERE c.parent_id = n.id
+                      AND c.deleted_at IS NULL
+                      AND c.kind = 'file'
+                      AND c.blake3_hash IS NOT NULL
+                      AND c.has_preview = TRUE
+                    ORDER BY c.updated_at DESC
+                    LIMIT 3
+                ) AS preview_hashes
+            WHERE n.kind = 'folder'
+        ) stats ON TRUE
+        WHERE n.deleted_at IS NULL
+          AND {parent_clause}
+          AND ($2 = TRUE OR n.is_attachment = FALSE)
+          AND ($3::text IS NULL OR n.kind = $3)
+          AND ($4 = FALSE OR (n.kind = 'file' AND (n.mime_type LIKE 'image/%' OR n.mime_type LIKE 'video/%')))
+          AND ($5::text IS NULL OR n.mime_type LIKE $5)
+        ORDER BY {order_clause}
+        LIMIT $6 OFFSET $7
+        "#
+    );
+
+    let mut rows = sqlx::query_as::<_, NodeRow>(&sql)
+        .bind(query.parent_id)
+        .bind(query.include_attachments)
+        .bind(query.kind.as_deref())
+        .bind(query.media_only)
+        .bind(mime_like.as_deref())
+        .bind(fetch_limit)
+        .bind(offset)
+        .fetch_all(&state.pool)
+        .await?;
+
+    let has_more = rows.len() as i64 > limit;
+    if has_more {
+        rows.truncate(limit as usize);
+    }
+
+    Ok(Json(NodesPageDto {
+        items: rows.into_iter().map(NodeDto::from).collect(),
+        next_cursor: None,
+        has_more,
+    }))
+}
+
 pub async fn get_node(
     State(state): State<AppState>,
     _auth: AuthUser,
@@ -450,8 +637,10 @@ async fn fetch_node_dto_by_id(pool: &sqlx::PgPool, node_id: Uuid) -> AppResult<O
         r#"
         SELECT
             n.id, n.parent_id, n.kind, n.name, n.mime_type, n.size_bytes,
-            n.blake3_hash, n.processing_state, n.thumbhash, n.width, n.height,
-            n.duration_ms, n.page_count, n.has_preview, n.has_higher_quality,
+            n.preview_size_bytes, n.thumb_size_bytes, n.blake3_hash, n.processing_state,
+            n.thumbhash, n.width, n.height, n.duration_ms, n.page_count,
+            n.taken_at, n.gps_lat, n.gps_lng, n.location_name, n.created_by_device_name,
+            n.has_preview, n.has_higher_quality,
             n.is_attachment, n.is_pinned, n.pinned_order, n.folder_style,
             n.extracted_metadata, n.custom_props, n.version, n.last_opened_at,
             n.created_at, n.updated_at, n.deleted_at,
@@ -557,14 +746,25 @@ pub async fn create_folder(
         }
     }
 
+    let device_name: String = sqlx::query_scalar("SELECT name FROM devices WHERE id = $1")
+        .bind(auth.device_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .unwrap_or_else(|| "Dispositivo".to_string());
+
     let row = sqlx::query_as::<_, NodeRow>(
         r#"
-        INSERT INTO nodes (id, parent_id, kind, name, folder_style, processing_state)
-        VALUES ($1, $2, 'folder', $3, $4, 'ready')
+        INSERT INTO nodes (
+            id, parent_id, kind, name, folder_style, processing_state,
+            created_by_device_id, created_by_device_name
+        )
+        VALUES ($1, $2, 'folder', $3, $4, 'ready', $5, $6)
         RETURNING
             id, parent_id, kind, name, mime_type, size_bytes,
-            blake3_hash, processing_state, thumbhash, width, height,
-            duration_ms, page_count, has_preview, has_higher_quality,
+            preview_size_bytes, thumb_size_bytes, blake3_hash, processing_state,
+            thumbhash, width, height, duration_ms, page_count,
+            taken_at, gps_lat, gps_lng, location_name, created_by_device_name,
+            has_preview, has_higher_quality,
             is_attachment, is_pinned, pinned_order, folder_style,
             extracted_metadata, custom_props, version, last_opened_at,
             created_at, updated_at, deleted_at,
@@ -576,10 +776,22 @@ pub async fn create_folder(
     .bind(req.parent_id)
     .bind(name)
     .bind(&req.folder_style)
+    .bind(auth.device_id)
+    .bind(&device_name)
     .fetch_one(&mut *tx)
     .await?;
 
     let dto = NodeDto::from(row);
+    let _ = record_activity(
+        &mut tx,
+        "node",
+        dto.id,
+        Some(auth.device_id),
+        "created",
+        json!({ "kind": "folder", "name": dto.name }),
+    )
+    .await;
+
     append_sync_event(
         &mut tx,
         "node",
@@ -680,8 +892,10 @@ pub async fn patch_node(
         )
         SELECT
             n.id, n.parent_id, n.kind, n.name, n.mime_type, n.size_bytes,
-            n.blake3_hash, n.processing_state, n.thumbhash, n.width, n.height,
-            n.duration_ms, n.page_count, n.has_preview, n.has_higher_quality,
+            n.preview_size_bytes, n.thumb_size_bytes, n.blake3_hash, n.processing_state,
+            n.thumbhash, n.width, n.height, n.duration_ms, n.page_count,
+            n.taken_at, n.gps_lat, n.gps_lng, n.location_name, n.created_by_device_name,
+            n.has_preview, n.has_higher_quality,
             n.is_attachment, n.is_pinned, n.pinned_order, n.folder_style,
             n.extracted_metadata, n.custom_props, n.version, n.last_opened_at,
             n.created_at, n.updated_at, n.deleted_at,
@@ -710,6 +924,23 @@ pub async fn patch_node(
     .await?;
 
     let dto = NodeDto::from(row);
+    let activity_action = if is_moving && next_parent != current_parent_id {
+        "moved"
+    } else if req.name.is_some() {
+        "renamed"
+    } else {
+        "updated"
+    };
+    let _ = record_activity(
+        &mut tx,
+        "node",
+        dto.id,
+        Some(auth.device_id),
+        activity_action,
+        json!({ "name": dto.name, "parent_id": dto.parent_id }),
+    )
+    .await;
+
     append_sync_event(
         &mut tx,
         "node",
@@ -778,6 +1009,16 @@ pub async fn delete_node(
     .await?
     .rows_affected();
 
+    let _ = record_activity(
+        &mut tx,
+        "node",
+        node_id,
+        Some(auth.device_id),
+        "deleted",
+        json!({ "cascaded_descendants": cascade_count }),
+    )
+    .await;
+
     let seq = append_sync_event(
         &mut tx,
         "node",
@@ -805,8 +1046,10 @@ pub async fn list_trash(
         r#"
         SELECT
             n.id, n.parent_id, n.kind, n.name, n.mime_type, n.size_bytes,
-            n.blake3_hash, n.processing_state, n.thumbhash, n.width, n.height,
-            n.duration_ms, n.page_count, n.has_preview, n.has_higher_quality,
+            n.preview_size_bytes, n.thumb_size_bytes, n.blake3_hash, n.processing_state,
+            n.thumbhash, n.width, n.height, n.duration_ms, n.page_count,
+            n.taken_at, n.gps_lat, n.gps_lng, n.location_name, n.created_by_device_name,
+            n.has_preview, n.has_higher_quality,
             n.is_attachment, n.is_pinned, n.pinned_order, n.folder_style,
             n.extracted_metadata, n.custom_props, n.version, n.last_opened_at,
             n.created_at, n.updated_at, n.deleted_at,
@@ -879,6 +1122,16 @@ pub async fn restore_node(
     .await?
     .rows_affected();
 
+    let _ = record_activity(
+        &mut tx,
+        "node",
+        node_id,
+        Some(auth.device_id),
+        "restored",
+        json!({ "restored_descendants": restored_children, "moved_to_root": move_to_root }),
+    )
+    .await;
+
     let seq = append_sync_event(
         &mut tx,
         "node",
@@ -897,6 +1150,347 @@ pub async fn restore_node(
         "moved_to_root": move_to_root,
         "sync_seq": seq
     })))
+}
+
+/// Copia arquivo ou subárvore de pasta (até 500 itens) para outra pasta:
+/// - Arquivos físicos são duplicados atomicamente (`.part` -> rename)
+/// - Reaproveita `blake3_hash`, thumbnails e metadados instantaneamente (sem reprocessar mídia!)
+pub async fn copy_node(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(source_id): Path<Uuid>,
+    Json(req): Json<CopyNodeRequest>,
+) -> AppResult<Json<NodeDto>> {
+    #[derive(Debug, FromRow)]
+    struct CopySourceRow {
+        id: Uuid,
+        parent_id: Option<Uuid>,
+        kind: String,
+        name: String,
+        mime_type: Option<String>,
+        size_bytes: i64,
+        preview_size_bytes: Option<i64>,
+        thumb_size_bytes: Option<i64>,
+        storage_key: Option<String>,
+        blake3_hash: Option<String>,
+        processing_state: String,
+        thumbhash: Option<String>,
+        width: Option<i32>,
+        height: Option<i32>,
+        duration_ms: Option<i64>,
+        page_count: Option<i32>,
+        taken_at: Option<DateTime<Utc>>,
+        gps_lat: Option<f64>,
+        gps_lng: Option<f64>,
+        location_name: Option<String>,
+        has_preview: bool,
+        has_higher_quality: bool,
+        is_attachment: bool,
+        folder_style: Value,
+        extracted_metadata: Value,
+        custom_props: Value,
+        #[allow(dead_code)]
+        depth: i32,
+    }
+
+    let items = sqlx::query_as::<_, CopySourceRow>(
+        r#"
+        WITH RECURSIVE sub AS (
+            SELECT
+                id, parent_id, kind, name, mime_type, size_bytes, preview_size_bytes,
+                thumb_size_bytes, storage_key, blake3_hash, processing_state, thumbhash,
+                width, height, duration_ms, page_count, taken_at, gps_lat, gps_lng,
+                location_name, has_preview, has_higher_quality, is_attachment,
+                folder_style, extracted_metadata, custom_props, 0 AS depth
+            FROM nodes
+            WHERE id = $1 AND deleted_at IS NULL
+            UNION ALL
+            SELECT
+                n.id, n.parent_id, n.kind, n.name, n.mime_type, n.size_bytes, n.preview_size_bytes,
+                n.thumb_size_bytes, n.storage_key, n.blake3_hash, n.processing_state, n.thumbhash,
+                n.width, n.height, n.duration_ms, n.page_count, n.taken_at, n.gps_lat, n.gps_lng,
+                n.location_name, n.has_preview, n.has_higher_quality, n.is_attachment,
+                n.folder_style, n.extracted_metadata, n.custom_props, s.depth + 1
+            FROM nodes n
+            JOIN sub s ON n.parent_id = s.id
+            WHERE n.deleted_at IS NULL AND s.depth < 32
+        )
+        SELECT * FROM sub ORDER BY depth ASC LIMIT 501
+        "#,
+    )
+    .bind(source_id)
+    .fetch_all(&state.pool)
+    .await?;
+
+    if items.is_empty() {
+        return Err(AppError::NotFound("Item de origem não encontrado".to_string()));
+    }
+    if items.len() > 500 {
+        return Err(AppError::BadRequest(
+            "Pasta muito grande para cópia síncrona (limite: 500 itens por operação)".to_string(),
+        ));
+    }
+
+    let target_parent_id = req.target_parent_id;
+    if let Some(pid) = target_parent_id {
+        if items.iter().any(|i| i.id == pid) {
+            return Err(AppError::BadRequest(
+                "Não é possível copiar uma pasta para dentro dela mesma".to_string(),
+            ));
+        }
+        let parent_kind: Option<String> = sqlx::query_scalar(
+            "SELECT kind FROM nodes WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(pid)
+        .fetch_optional(&state.pool)
+        .await?;
+        if parent_kind.as_deref() != Some("folder") {
+            return Err(AppError::BadRequest(
+                "Pasta de destino inexistente".to_string(),
+            ));
+        }
+    }
+
+    let mut id_map = std::collections::HashMap::<Uuid, Uuid>::with_capacity(items.len());
+    for item in &items {
+        id_map.insert(item.id, Uuid::now_v7());
+    }
+
+    // Copia arquivos físicos fora da transação SQL (mantém lock do Postgres mínimo!)
+    let now = Utc::now();
+    let mut new_storage_keys = std::collections::HashMap::<Uuid, String>::new();
+    let mut created_files: Vec<PathBuf> = Vec::new();
+    for item in &items {
+        if item.kind == "file" {
+            if let Some(ref src_key) = item.storage_key {
+                let new_id = id_map[&item.id];
+                let src_path = safe_join_storage(&state.config.storage_root, src_key)?;
+                let slug = sanitize_copy_slug(&item.name);
+                let dst_key = format!("files/{}/{}_{}", now.format("%Y/%m"), new_id, slug);
+                let dst_path = state.config.storage_root.join(&dst_key);
+                if let Some(parent_dir) = dst_path.parent() {
+                    tokio::fs::create_dir_all(parent_dir).await?;
+                }
+                let mut tmp_os = dst_path.as_os_str().to_os_string();
+                tmp_os.push(".part");
+                let tmp_path = PathBuf::from(tmp_os);
+                if let Err(e) = tokio::fs::copy(&src_path, &tmp_path).await {
+                    let _ = tokio::fs::remove_file(&tmp_path).await;
+                    for p in &created_files {
+                        let _ = tokio::fs::remove_file(p).await;
+                    }
+                    return Err(AppError::Io(e));
+                }
+                tokio::fs::rename(&tmp_path, &dst_path).await?;
+                created_files.push(dst_path);
+                new_storage_keys.insert(new_id, dst_key);
+            }
+        }
+    }
+
+    let mut tx = state.pool.begin().await?;
+    let device_name: String = sqlx::query_scalar("SELECT name FROM devices WHERE id = $1")
+        .bind(auth.device_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .unwrap_or_else(|| "Dispositivo".to_string());
+
+    let root_new_id = id_map[&source_id];
+    for item in &items {
+        let new_id = id_map[&item.id];
+        let new_parent = if item.id == source_id {
+            target_parent_id
+        } else {
+            item.parent_id.and_then(|old_p| id_map.get(&old_p).copied())
+        };
+        let new_name = if item.id == source_id {
+            req.new_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| {
+                    if target_parent_id == item.parent_id {
+                        make_copy_name(&item.name)
+                    } else {
+                        item.name.clone()
+                    }
+                })
+        } else {
+            item.name.clone()
+        };
+        let storage_key = new_storage_keys.get(&new_id).cloned();
+
+        sqlx::query(
+            r#"
+            INSERT INTO nodes (
+                id, parent_id, kind, name, mime_type, size_bytes, preview_size_bytes,
+                thumb_size_bytes, storage_key, blake3_hash, processing_state, thumbhash,
+                width, height, duration_ms, page_count, taken_at, gps_lat, gps_lng,
+                location_name, created_by_device_id, created_by_device_name,
+                has_preview, has_higher_quality, is_attachment, folder_style,
+                extracted_metadata, custom_props
+            )
+            VALUES (
+                $1, $2, $3, $4, $5, $6, $7,
+                $8, $9, $10, $11, $12,
+                $13, $14, $15, $16, $17, $18, $19,
+                $20, $21, $22,
+                $23, $24, $25, $26,
+                $27, $28
+            )
+            "#,
+        )
+        .bind(new_id)
+        .bind(new_parent)
+        .bind(&item.kind)
+        .bind(&new_name)
+        .bind(&item.mime_type)
+        .bind(item.size_bytes)
+        .bind(item.preview_size_bytes)
+        .bind(item.thumb_size_bytes)
+        .bind(&storage_key)
+        .bind(&item.blake3_hash)
+        .bind(&item.processing_state)
+        .bind(&item.thumbhash)
+        .bind(item.width)
+        .bind(item.height)
+        .bind(item.duration_ms)
+        .bind(item.page_count)
+        .bind(item.taken_at)
+        .bind(item.gps_lat)
+        .bind(item.gps_lng)
+        .bind(&item.location_name)
+        .bind(auth.device_id)
+        .bind(&device_name)
+        .bind(item.has_preview)
+        .bind(item.has_higher_quality)
+        .bind(item.is_attachment)
+        .bind(&item.folder_style)
+        .bind(&item.extracted_metadata)
+        .bind(&item.custom_props)
+        .execute(&mut *tx)
+        .await?;
+
+        append_sync_event(
+            &mut tx,
+            "node",
+            new_id,
+            "upsert",
+            SERVER_OP_SCHEMA_VERSION,
+            json!({
+                "id": new_id,
+                "parent_id": new_parent,
+                "kind": item.kind,
+                "name": new_name,
+                "size_bytes": item.size_bytes,
+                "blake3_hash": item.blake3_hash,
+                "has_preview": item.has_preview,
+                "copied_from": item.id,
+            }),
+            Some(auth.device_id),
+        )
+        .await?;
+    }
+
+    let _ = record_activity(
+        &mut tx,
+        "node",
+        root_new_id,
+        Some(auth.device_id),
+        "copied",
+        json!({ "source_id": source_id, "copied_items": items.len() }),
+    )
+    .await;
+
+    tx.commit().await?;
+
+    let root_dto = fetch_node_dto_by_id(&state.pool, root_new_id)
+        .await?
+        .ok_or_else(|| AppError::Internal("Falha ao carregar item copiado".to_string()))?;
+    Ok(Json(root_dto))
+}
+
+/// Timeline "Atividade" no painel de Propriedades / Detalhes da foto.
+pub async fn list_node_activity(
+    State(state): State<AppState>,
+    _auth: AuthUser,
+    Path(node_id): Path<Uuid>,
+) -> AppResult<Json<Vec<ActivityEventDto>>> {
+    let rows = sqlx::query_as::<_, ActivityRow>(
+        r#"
+        SELECT id, entity_type, entity_id, device_id, device_name, action, details, created_at
+        FROM activity_events
+        WHERE entity_type = 'node' AND entity_id = $1
+        ORDER BY created_at DESC
+        LIMIT 50
+        "#,
+    )
+    .bind(node_id)
+    .fetch_all(&state.pool)
+    .await?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| ActivityEventDto {
+                id: r.id,
+                entity_type: r.entity_type,
+                entity_id: r.entity_id,
+                device_id: r.device_id,
+                device_name: r.device_name,
+                action: r.action,
+                details: r.details,
+                created_at: r.created_at,
+            })
+            .collect(),
+    ))
+}
+
+fn make_copy_name(name: &str) -> String {
+    let p = std::path::Path::new(name);
+    match (
+        p.file_stem().and_then(|s| s.to_str()),
+        p.extension().and_then(|s| s.to_str()),
+    ) {
+        (Some(stem), Some(ext)) if !stem.is_empty() && !ext.is_empty() => {
+            format!("{stem} (cópia).{ext}")
+        }
+        _ => format!("{name} (cópia)"),
+    }
+}
+
+fn sanitize_copy_slug(filename: &str) -> String {
+    let p = std::path::Path::new(filename);
+    let clean = |s: &str, max_len: usize| -> String {
+        s.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .take(max_len)
+            .collect()
+    };
+    let stem = clean(
+        p.file_stem().and_then(|s| s.to_str()).unwrap_or("file"),
+        64,
+    );
+    let stem = if stem.trim_matches('_').is_empty() {
+        "file".to_string()
+    } else {
+        stem
+    };
+    match p
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|e| clean(e, 16))
+        .filter(|e| !e.is_empty())
+    {
+        Some(ext) => format!("{stem}.{ext}"),
+        None => stem,
+    }
 }
 
 pub async fn get_breadcrumbs(
