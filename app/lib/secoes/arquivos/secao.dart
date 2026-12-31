@@ -27,8 +27,8 @@ class SecaoArquivos extends Secao {
 
   Nucleo get nucleo => loja.nucleo;
   late final peles = Peles(nucleo);
-  late final ControleCasca casca;
-  bool _ligada = false;
+  ControleCasca get casca => moldura;
+  Aba? _abaDaBusca;
   final _quadros = <Aba, QuadroArquivos>{};
 
   /// As páginas montadas, por aba: o visualizador e o diálogo nascem nelas.
@@ -36,15 +36,17 @@ class SecaoArquivos extends Secao {
 
   /// Chame uma vez, depois de criar o controle da moldura.
   void liga(ControleCasca c) {
-    casca = c;
-    _ligada = true;
+    _abaDaBusca = c.aba;
     c.addListener(_mudouCasca);
     unawaited(loja.carrega());
   }
 
   void _mudouCasca() {
-    for (final a in [..._quadros.keys]) {
-      if (!casca.abas.contains(a)) _quadros.remove(a)!.dispose();
+    if (_abaDaBusca != casca.aba) {
+      // o campo de busca fecha com a troca: a aba que ficou para trás não
+      // continua filtrada
+      _quadros[_abaDaBusca]?.busca('');
+      _abaDaBusca = casca.aba;
     }
     if (casca.saida.value != null && casca.secao == this) {
       final d = casca.destino;
@@ -59,7 +61,7 @@ class SecaoArquivos extends Secao {
     return q;
   });
 
-  QuadroArquivos? get _quadro => _ligada ? quadroDe(casca.aba) : null;
+  QuadroArquivos? get _quadro => _abaDaBusca == null ? null : quadroDe(casca.aba);
   TelaArquivos? get _tela => telas[casca.aba];
 
   // A linha de comandos só se refaz quando algo nela muda.
@@ -80,21 +82,19 @@ class SecaoArquivos extends Secao {
   @override
   DadoIcone get icone => Icones.pasta;
   @override
-  String get titulo {
-    final l = _ligada ? casca.aba.lugar : const <Passo>[];
-    return l.isEmpty ? 'Início' : l.last.nome;
-  }
+  String titulo(Aba a) => a.lugar.isEmpty ? 'Início' : a.lugar.last.nome;
 
   @override
   bool get alta => false;
-  @override
-  bool get umaPorAba => true;
   final _busca = Busca('Buscar nesta pasta');
   @override
   Busca get busca => _busca;
 
   @override
   Widget pagina(BuildContext context, Aba aba) => PaginaDaAba(secao: this, aba: aba);
+
+  @override
+  void fechouAba(Aba aba) => _quadros.remove(aba)?.dispose();
 
   @override
   Widget? lateral(BuildContext context) {
@@ -346,7 +346,7 @@ class SecaoArquivos extends Secao {
 
   @override
   void dispose() {
-    if (_ligada) casca.removeListener(_mudouCasca);
+    if (_abaDaBusca != null) casca.removeListener(_mudouCasca);
     loja.removeListener(notifyListeners);
     for (final q in _quadros.values) {
       q.dispose();

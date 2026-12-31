@@ -101,6 +101,8 @@ class PaginaNotasState extends State<PaginaNotas> with TickerProviderStateMixin 
     loja.addListener(_mudou);
     loja.texto.addListener(_mudou);
     _ouve(_c);
+    // A página saiu da memória com uma nota aberta: volta com ela.
+    if (loja.nota(navega.aberta) case final n?) _folhas.add(_Folha(n.id));
   }
 
   void _ouve(_Camada c) {
@@ -598,7 +600,7 @@ class PaginaNotasState extends State<PaginaNotas> with TickerProviderStateMixin 
 
   @override
   void dispose() {
-    navega.tela = null;
+    if (navega.tela == this) navega.tela = null;
     loja.removeListener(_mudou);
     loja.texto.removeListener(_mudou);
     _bt?.cancel();

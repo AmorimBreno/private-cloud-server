@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../comum/icones_dados.dart';
@@ -15,17 +16,21 @@ abstract class Secao extends ChangeNotifier {
   String get nome;
   DadoIcone get icone;
 
-  /// O que aparece na aba enquanto a seção está à vista.
-  String get titulo => nome;
+  /// A moldura em que a seção está. Posta por ela.
+  late ControleCasca moldura;
+
+  /// O que aparece na aba [a] enquanto ela mostra esta seção.
+  String titulo(Aba a) => nome;
 
   /// `true`: o painel sobe até as abas e não há caminho nem comandos.
   bool get alta => true;
 
-  /// Uma página por aba (Arquivos) ou uma só para o app (as outras).
-  bool get umaPorAba => false;
-
-  /// A página. Montada uma vez e mantida viva: não é chamada a cada troca.
+  /// A página de uma aba. Montada uma vez e mantida viva: não é chamada a cada
+  /// troca. O que ela guarda é só dessa aba.
   Widget pagina(BuildContext context, Aba aba);
+
+  /// A aba fechou e a página dela já saiu da árvore.
+  void fechouAba(Aba aba) {}
 
   /// Tocaram no item da barra lateral com a seção já à vista.
   void denovo() {}
@@ -48,12 +53,34 @@ abstract class Secao extends ChangeNotifier {
   /// A lupa da linha do caminho. Nula: não aparece.
   Busca? get busca => null;
 
+  /// `false`: a linha de comandos não tem o botão Novo. Só para as baixas.
+  bool get temNovo => true;
+
   /// Botões desta seção no menu Novo e a posição do grupo no menu.
   List<AcaoNovo> get acoesNovo => const [];
   int get lugarNoNovo => 0;
 
   /// Atalhos de teclado que valem com a seção à vista e fora de campos.
   Map<ShortcutActivator, VoidCallback> get atalhos => const {};
+}
+
+/// Um botão acima do cartão do servidor que abre um painel ao lado da barra.
+@immutable
+class AcessoPainel {
+  const AcessoPainel({
+    required this.rotulo,
+    required this.icone,
+    required this.largura,
+    required this.painel,
+    this.selo,
+  });
+  final String rotulo;
+  final DadoIcone icone;
+  final double largura;
+  final WidgetBuilder painel;
+
+  /// O ponto azul no canto do ícone.
+  final ValueListenable<bool>? selo;
 }
 
 @immutable

@@ -20,10 +20,16 @@ class Passo {
   int get hashCode => Object.hash(id, nome);
 }
 
-/// Uma aba, com o próprio histórico de pastas. Avisa quando o lugar muda.
+/// Uma aba: a seção em que está e o próprio histórico de pastas. O que se faz
+/// numa não mexe nas outras. Avisa quando o lugar ou a seção muda.
 class Aba extends ChangeNotifier {
-  Aba._(this.numero);
+  Aba._(this.numero, this._secao);
   final int numero;
+  Secao _secao;
+  Secao get secao => _secao;
+
+  /// A seção da lista em que ela estava antes de uma das extras.
+  Secao? _anterior;
   List<List<Passo>> _historico = const [[]];
   int _i = 0;
 
@@ -41,6 +47,31 @@ class Aba extends ChangeNotifier {
   void _anda(int d) {
     _i += d;
     notifyListeners();
+  }
+
+  void _vaiSecao(Secao s) {
+    if (s == _secao) return;
+    _secao = s;
+    notifyListeners();
+  }
+}
+
+/// O que uma seção guarda para cada aba. Nasce no primeiro uso e é solto
+/// quando a aba fecha.
+class PorAba<T> {
+  PorAba(this._cria, this._solta);
+  final T Function(Aba aba) _cria;
+  final void Function(T) _solta;
+  final _m = <Aba, T>{};
+
+  T de(Aba a) => _m.putIfAbsent(a, () => _cria(a));
+  void fecha(Aba a) {
+    if (_m.remove(a) case final x?) _solta(x);
+  }
+
+  void solta() {
+    _m.values.forEach(_solta);
+    _m.clear();
   }
 }
 
@@ -61,27 +92,41 @@ class ControleCasca extends ChangeNotifier {
   ControleCasca({
     required this.secoes,
     required this.servidor,
+    this.extras = const [],
+    this.envios,
     int paginasVivas = 4,
   }) : assert(secoes.isNotEmpty) {
-    _secao = secoes.first;
-    abas.add(_aba = Aba._(_proxima++));
-    paginas = ControlePaginas(chave(_secao), limite: paginasVivas);
+    abas.add(_aba = Aba._(_proxima++, secoes.first));
+    paginas = ControlePaginas(chave(secao), limite: paginasVivas, frente: _naFrente);
+    for (final s in todas) {
+      s.moldura = this;
+    }
   }
 
   /// Na ordem da barra lateral. A primeira é a dona do caminho das abas.
   final List<Secao> secoes;
+
+  /// Fora da lista: Lixeira e Ajustes, nos botões acima do cartão do servidor.
+  final List<Secao> extras;
+
+  /// O botão que abre um painel, antes dos das [extras].
+  final AcessoPainel? envios;
+  Iterable<Secao> get todas => secoes.followedBy(extras);
   final FonteServidor servidor;
   late final ControlePaginas paginas;
 
   final List<Aba> abas = [];
   int _proxima = 1;
   late Aba _aba;
-  late Secao _secao;
   bool _recolhida = false;
   Timer? _saindo;
 
   Aba get aba => _aba;
-  Secao get secao => _secao;
+  Secao get secao => _aba._secao;
+
+  /// A última mudança foi de aba: o que chega só aparece, sem correr nem subir.
+  bool get porAba => _porAba;
+  bool _porAba = false;
   bool get recolhida => _recolhida;
 
   /// Preenchido pelos 180 ms em que a pasta velha sai de cena.
@@ -97,31 +142,45 @@ class ControleCasca extends ChangeNotifier {
   /// Chamado antes de a seção à vista mudar, com a página velha ainda montada.
   void Function(Secao de, Secao para)? antesDeTrocar;
 
+  /// Chamado quando outra aba vem para a frente.
+  void Function(Secao de, Secao para)? aoTrocarAba;
+
   // ---- páginas vivas
-  String chave(Secao s) => s.umaPorAba ? '${s.id}#${_aba.numero}' : s.id;
+  String chave(Secao s, [Aba? a]) => '${s.id}#${(a ?? _aba).numero}';
+
+  /// A página que uma aba mostra é a última a sair da memória.
+  bool _naFrente(String chave) => abas.any((a) => this.chave(a._secao, a) == chave);
 
   /// Monta a página fora da vista. Chamado quando o ponteiro pousa no item.
   void prepara(Secao s) => paginas.prepara(chave(s));
 
   (Secao, Aba) dono(String chave) {
-    final [id, ...resto] = chave.split('#');
-    final s = secoes.firstWhere((s) => s.id == id);
-    if (resto.isEmpty) return (s, _aba);
-    final n = int.parse(resto.first);
-    return (s, abas.firstWhere((a) => a.numero == n, orElse: () => _aba));
+    final [id, numero] = chave.split('#');
+    final n = int.parse(numero);
+    return (todas.firstWhere((s) => s.id == id), abas.firstWhere((a) => a.numero == n));
   }
 
   void _mostra(Secao s) {
-    if (s != _secao) antesDeTrocar?.call(_secao, s);
-    _secao = s;
+    _porAba = false;
+    if (s != secao) antesDeTrocar?.call(secao, s);
+    if (extras.contains(s) && !extras.contains(secao)) _aba._anterior = secao;
+    _aba._vaiSecao(s);
     paginas.vai(chave(s));
+    notifyListeners();
+  }
+
+  void _mostraAba(Aba a, Secao de) {
+    _aba = a;
+    _porAba = true;
+    aoTrocarAba?.call(de, secao);
+    paginas.vai(chave(secao));
     notifyListeners();
   }
 
   // ---- seções
   void vaiSecao(String id) {
-    final s = secoes.firstWhere((s) => s.id == id);
-    if (s == _secao) return;
+    final s = todas.firstWhere((s) => s.id == id);
+    if (s == secao) return;
     _cancelaSaida();
     _mostra(s);
   }
@@ -130,7 +189,7 @@ class ControleCasca extends ChangeNotifier {
   void tocaItem(Secao s) {
     if (s == secoes.first) {
       vai(const []);
-    } else if (s == _secao) {
+    } else if (s == secao) {
       s.denovo();
     } else {
       vaiSecao(s.id);
@@ -147,7 +206,7 @@ class ControleCasca extends ChangeNotifier {
   void vai(List<Passo> lugar, {Offset? origem}) {
     final volta = lugar.length < _aba.lugar.length;
     // De outra seção, ou para o mesmo lugar, não há de onde sair.
-    if (_secao != secoes.first || _igual(lugar, _aba.lugar)) {
+    if (secao != secoes.first || _igual(lugar, _aba.lugar)) {
       _cancelaSaida();
       _chega(lugar);
       return;
@@ -155,7 +214,16 @@ class ControleCasca extends ChangeNotifier {
     _sai(lugar, volta, origem, () => _chega(lugar));
   }
 
-  void voltar() => _anda(-1);
+  bool get podeVoltar => extras.contains(secao) || _aba.podeVoltar;
+  bool get podeAvancar => !extras.contains(secao) && _aba.podeAvancar;
+
+  /// Numa das extras, volta para onde a aba estava.
+  void voltar() {
+    if (!extras.contains(secao)) return _anda(-1);
+    _cancelaSaida();
+    _mostra(_aba._anterior ?? secoes.first);
+  }
+
   void avancar() => _anda(1);
 
   void _anda(int d) {
@@ -204,14 +272,15 @@ class ControleCasca extends ChangeNotifier {
   // ---- abas
   void novaAba() {
     _cancelaSaida();
-    abas.add(_aba = Aba._(_proxima++));
-    _mostra(secoes.first);
+    final a = Aba._(_proxima++, secoes.first);
+    abas.add(a);
+    _mostraAba(a, secao);
   }
 
   void escolheAba(Aba a) {
+    if (a == _aba) return;
     _cancelaSaida();
-    _aba = a;
-    _mostra(secoes.first);
+    _mostraAba(a, secao);
   }
 
   void fechaAba(Aba a) {
@@ -221,15 +290,22 @@ class ControleCasca extends ChangeNotifier {
     abas.removeAt(i);
     if (a == _aba) {
       _cancelaSaida();
-      _aba = abas[i > 0 ? i - 1 : 0];
+      _mostraAba(abas[i > 0 ? i - 1 : 0], a._secao);
+    } else {
+      notifyListeners();
     }
-    // Fechar aba não tira a pessoa da seção em que ela está.
-    paginas.vai(chave(_secao));
-    for (final s in secoes) {
-      if (s.umaPorAba) paginas.tira('${s.id}#${a.numero}');
+    for (final s in todas) {
+      paginas.tira(chave(s, a));
     }
-    a.dispose();
-    notifyListeners();
+    // As páginas dela saem da árvore no próximo quadro; o resto, depois.
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        for (final s in todas) {
+          s.fechouAba(a);
+        }
+        a.dispose();
+      })
+      ..ensureVisualUpdate();
   }
 
   @override

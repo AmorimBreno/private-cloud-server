@@ -16,7 +16,6 @@ import 'pecas.dart';
 /// barra do app.
 class SecaoAnotacoes extends Secao with WidgetsBindingObserver {
   SecaoAnotacoes(this.loja, {this.apoio = const ApoioNotas()}) {
-    navega.addListener(_mudou);
     loja.addListener(_mudou);
     loja.texto.addListener(_mudou);
     WidgetsBinding.instance.addObserver(this);
@@ -24,20 +23,21 @@ class SecaoAnotacoes extends Secao with WidgetsBindingObserver {
 
   final LojaAnotacoes loja;
   final ApoioNotas apoio;
-  late final navega = NavegaNotas(loja);
-  late final ControleCasca casca;
-  final _pagina = GlobalKey<PaginaNotasState>();
+
+  /// Onde cada aba está: a nota aberta, o caderno e os ramos da árvore.
+  late final _navega = PorAba<NavegaNotas>((_) => NavegaNotas(loja)..addListener(_mudou), (n) => n.dispose());
+
+  /// O da aba à vista.
+  NavegaNotas get navega => _navega.de(moldura.aba);
 
   /// Chame uma vez, depois de criar o controle da moldura.
-  void liga(ControleCasca c) {
-    casca = c;
-    unawaited(loja.carrega());
-  }
+  void liga(ControleCasca c) => unawaited(loja.carrega());
 
   String _ultimo = '';
   void _mudou() {
-    if (_ultimo == titulo) return;
-    _ultimo = titulo;
+    final t = moldura.abas.map(titulo).join('\n');
+    if (_ultimo == t) return;
+    _ultimo = t;
     notifyListeners();
   }
 
@@ -56,10 +56,9 @@ class SecaoAnotacoes extends Secao with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    navega.removeListener(_mudou);
     loja.removeListener(_mudou);
     loja.texto.removeListener(_mudou);
-    navega.dispose();
+    _navega.solta();
     super.dispose();
   }
 
@@ -70,10 +69,13 @@ class SecaoAnotacoes extends Secao with WidgetsBindingObserver {
   @override
   DadoIcone get icone => Icones.nota;
   @override
-  String get titulo => loja.nota(navega.aberta)?.nome ?? nome;
+  String titulo(Aba a) => loja.nota(_navega.de(a).aberta)?.nome ?? nome;
 
   @override
-  Widget pagina(BuildContext context, Aba aba) => PaginaNotas(key: _pagina, navega: navega, apoio: apoio);
+  Widget pagina(BuildContext context, Aba aba) => PaginaNotas(navega: _navega.de(aba), apoio: apoio);
+
+  @override
+  void fechouAba(Aba aba) => _navega.fecha(aba);
 
   @override
   void denovo() => navega.tela?.vai(const Onde.casa());
@@ -90,9 +92,9 @@ class SecaoAnotacoes extends Secao with WidgetsBindingObserver {
 
   /// Vindo de outra seção, primeiro mostra as anotações.
   void _aqui(void Function(TelaDasNotas t) f) {
-    if (casca.secao != this) casca.vaiSecao(id);
+    if (moldura.secao != this) moldura.vaiSecao(id);
     final t = navega.tela;
-    if (t != null && casca.secao == this && loja.pronta) return f(t);
+    if (t != null && moldura.secao == this && loja.pronta) return f(t);
     WidgetsBinding.instance.addPostFrameCallback((_) => navega.tela == null ? null : f(navega.tela!));
   }
 

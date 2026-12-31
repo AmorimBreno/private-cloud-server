@@ -16,6 +16,9 @@ abstract interface class Nucleo {
   CacheArquivos get cache;
   Sincronia get sincronia;
   Conta get conta;
+  Lixeira get lixeira;
+  Aparelhos get aparelhos;
+  Atualizacoes get atualizacoes;
 
   Future<void> fecha();
 }
@@ -132,6 +135,10 @@ abstract interface class Sincronia {
 abstract interface class Conta {
   Sessao? get sessao;
   Stream<Sessao?> observa();
+
+  /// Quem atende neste endereço. Não precisa de conta. Falha com
+  /// [CodigoErro.semConexao] se ninguém responde.
+  Future<SituacaoServidor> situacao(String servidor);
   Future<Sessao> entra({required String servidor, required String usuario, required String senha, required String aparelho});
 
   /// Cria o dono em um servidor ainda vazio.
@@ -139,4 +146,44 @@ abstract interface class Conta {
 
   /// O que está neste aparelho continua nele.
   Future<void> sai();
+}
+
+/// A lixeira do servidor. Arquivos, notas, cadernos e tabelas numa lista só.
+/// Precisa de conexão: sem ela, [lista] devolve a última que chegou.
+abstract interface class Lixeira {
+  /// Do apagado há menos tempo para o mais antigo.
+  Future<ConteudoLixeira> lista();
+
+  /// Volta para onde estava. O que não deu certo vem em `falhas`, por id.
+  Future<ResultadoLixeira> restaura(List<ItemLixeira> itens);
+
+  /// Não dá para desfazer.
+  Future<ResultadoLixeira> excluiDeVez(List<ItemLixeira> itens);
+  Future<void> esvazia();
+
+  /// Algo entrou ou saiu dela.
+  Stream<void> observa();
+}
+
+/// Os aparelhos que entraram nesta conta.
+abstract interface class Aparelhos {
+  /// Este primeiro; depois, do usado há menos tempo para o mais antigo.
+  Future<List<Aparelho>> lista();
+  Future<Aparelho> renomeia(String id, String nome);
+
+  /// Ele sai da conta e precisa da senha para voltar.
+  Future<void> desconecta(String id);
+}
+
+/// Versões novas do app, guardadas no servidor.
+abstract interface class Atualizacoes {
+  /// Nulo quando este app já é o mais novo.
+  Future<VersaoNova?> procura();
+
+  /// Baixa e confere a assinatura do arquivo. O último valor é 1, e só então
+  /// [instalador] existe. Cancelar a escuta interrompe; baixar de novo continua.
+  Stream<double> baixa(VersaoNova versao);
+
+  /// Caminho do instalador já baixado e conferido desta versão, ou nulo.
+  Future<String?> instalador(VersaoNova versao);
 }

@@ -48,6 +48,12 @@ class FolhaRapidaState extends State<FolhaRapida> with TickerProviderStateMixin 
   bool _saindo = false;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (TickerMode.valuesOf(context).enabled) _doc.aVista();
+  }
+
+  @override
   void initState() {
     super.initState();
     loja.addListener(_mudou);

@@ -44,15 +44,18 @@ class SecaoEntretenimento extends Secao {
   /// A estante 3D; falso só em teste que não a carrega.
   final bool comEstante;
 
-  final _pagina = GlobalKey<PaginaEntretenimentoState>();
-  PaginaEntretenimentoState? get tela => _pagina.currentState;
+  /// As páginas montadas, por aba. Elas entram e saem sozinhas.
+  final telas = <Aba, PaginaEntretenimentoState>{};
+  final _vistas = <Aba, VistaEnt>{};
 
-  VistaEnt _vista = VistaEnt.estante;
-  VistaEnt get vista => _vista;
+  /// A página e a vista da aba à vista.
+  PaginaEntretenimentoState? get tela => telas[moldura.aba];
+  VistaEnt get vista => vistaDe(moldura.aba);
+  VistaEnt vistaDe(Aba a) => _vistas[a] ?? VistaEnt.estante;
   set vista(VistaEnt v) {
     tela?.fechaTudo();
-    if (v == _vista) return tela?.inicio();
-    _vista = v;
+    if (v == vista) return tela?.inicio();
+    _vistas[moldura.aba] = v;
     notifyListeners();
   }
 
@@ -69,7 +72,10 @@ class SecaoEntretenimento extends Secao {
   }
 
   @override
-  Widget pagina(BuildContext context, Aba aba) => PaginaEntretenimento(key: _pagina, secao: this);
+  Widget pagina(BuildContext context, Aba aba) => PaginaEntretenimento(secao: this, aba: aba);
+
+  @override
+  void fechouAba(Aba aba) => _vistas.remove(aba);
 
   @override
   bool get lateralRola => false;
@@ -89,10 +95,10 @@ class SecaoEntretenimento extends Secao {
             if (!v.ler) i(v),
         ],
       ],
-      ativo: _vista,
+      ativo: vista,
       rodape: EmAndamento(
         loja: loja,
-        ler: _vista.ler,
+        ler: vista.ler,
         aoAbrir: (id, r) => tela?.abre(id, lugar: r),
       ),
     );
@@ -122,7 +128,7 @@ class SecaoEntretenimento extends Secao {
       }, (de) => unawaited(_naTela((p) => p.adiciona(tipo: t, origem: de)))),
     if (comEstante)
       AcaoNovo('Decoração', Icones.decoracao, (_) {
-        if (!_vista.ler) vista = VistaEnt.estante;
+        if (!vista.ler) vista = VistaEnt.estante;
         unawaited(_naTela((p) => p.decora()));
       }),
   ];

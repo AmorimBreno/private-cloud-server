@@ -301,6 +301,19 @@ class Sessao {
   final String aparelho;
 }
 
+/// O que um servidor diz de si antes de alguém entrar.
+class SituacaoServidor {
+  const SituacaoServidor({required this.endereco, required this.nome, required this.versao, required this.temDono});
+
+  /// Já arrumado, do jeito que [Sessao.servidor] guarda.
+  final String endereco;
+  final String nome;
+  final String versao;
+
+  /// Falso: a primeira conta criada vira a dona.
+  final bool temDono;
+}
+
 enum Conexao { semConta, desconectado, conectando, conectado }
 
 class EstadoSincronia {
@@ -325,8 +338,24 @@ class EstadoSincronia {
 }
 
 class MudancaPendente {
-  const MudancaPendente({required this.id, required this.descricao, required this.em, required this.tentativas, this.erro});
+  const MudancaPendente({
+    required this.id,
+    required this.descricao,
+    required this.em,
+    required this.tentativas,
+    this.erro,
+    this.acao = AcaoPendente.grava,
+    this.nome = '',
+    this.onde = '',
+  });
   final String id;
+  final AcaoPendente acao;
+
+  /// Nome do arquivo, pasta, nota ou obra.
+  final String nome;
+
+  /// Nome da pasta em que ele está; na lixeira, "Lixeira".
+  final String onde;
 
   /// "Enviar Contrato.pdf", "Renomear pasta".
   final String descricao;
@@ -334,6 +363,9 @@ class MudancaPendente {
   final int tentativas;
   final String? erro;
 }
+
+/// O que aconteceu com o item, para a tela escolher o ícone.
+enum AcaoPendente { envia, grava, cria, renomeia, move, copia, apaga }
 
 enum EscolhaConflito { minha, doServidor, ambas }
 
@@ -347,8 +379,17 @@ class Conflito {
     required this.doServidor,
     required this.em,
     this.copia,
+    this.minhaEm,
+    this.doServidorEm,
+    this.aparelho,
   });
   final String id;
+
+  /// Quando cada lado mudou e o nome do aparelho que mudou no servidor. Nulos
+  /// quando não se sabe.
+  final DateTime? minhaEm;
+  final DateTime? doServidorEm;
+  final String? aparelho;
 
   /// Coleção do documento, ou `arquivos`.
   final String colecao;
@@ -360,6 +401,99 @@ class Conflito {
 
   /// Id do documento ou arquivo em que a outra versão foi guardada.
   final String? copia;
+}
+
+// ---- lixeira, aparelhos e versões
+
+enum TipoLixo { arquivo, nota, caderno, tabela }
+
+class ItemLixeira {
+  const ItemLixeira({
+    required this.id,
+    required this.tipo,
+    required this.nome,
+    required this.item,
+    required this.tamanho,
+    required this.apagadoEm,
+    required this.somaEm,
+    this.onde = '',
+    this.hash,
+  });
+  final String id;
+  final TipoLixo tipo;
+  final String nome;
+
+  /// Que arquivo é, para o ícone e a miniatura. Notas e cadernos: [TipoItem.texto].
+  final TipoItem item;
+  final int tamanho;
+  final DateTime apagadoEm;
+
+  /// O dia em que o servidor apaga sozinho.
+  final DateTime somaEm;
+
+  /// Nome da pasta de onde saiu; vazio quando era do Início.
+  final String onde;
+
+  /// Tem miniatura quando não é nulo: `Miniaturas.pede(Arquivos.servidor, id)`.
+  final String? hash;
+}
+
+class ConteudoLixeira {
+  const ConteudoLixeira({this.itens = const [], this.bytes = 0, this.dias = 30, this.daRede = true});
+  final List<ItemLixeira> itens;
+  final int bytes;
+
+  /// Quantos dias cada item fica antes de sumir.
+  final int dias;
+
+  /// Falso: sem conexão, é a última lista conhecida.
+  final bool daRede;
+}
+
+class ResultadoLixeira {
+  const ResultadoLixeira({this.feitos = const [], this.falhas = const {}});
+  final List<String> feitos;
+  final Map<String, ErroNucleo> falhas;
+}
+
+enum TipoAparelho { computador, celular }
+
+class Aparelho {
+  const Aparelho({
+    required this.id,
+    required this.nome,
+    required this.tipo,
+    required this.vistoEm,
+    this.este = false,
+    this.versao = '',
+  });
+  final String id;
+  final String nome;
+  final TipoAparelho tipo;
+  final DateTime vistoEm;
+  final bool este;
+  final String versao;
+}
+
+class VersaoNova {
+  const VersaoNova({
+    required this.id,
+    required this.versao,
+    required this.bytes,
+    this.novidades = const [],
+    this.obrigatoria = false,
+  });
+  final String id;
+  final String versao;
+
+  /// Zero quando o servidor não sabe.
+  final int bytes;
+
+  /// Uma frase por linha.
+  final List<String> novidades;
+
+  /// O servidor não aceita mais a versão atual.
+  final bool obrigatoria;
 }
 
 final _sorte = Random.secure();

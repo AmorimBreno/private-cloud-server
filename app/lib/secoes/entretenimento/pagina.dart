@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../casca/controle.dart' show Aba;
 import '../../cena/arrumacao.dart' as arrumacao show Secao;
 import '../../cena/obra.dart' as cena;
 import 'adicionar/adicionar.dart';
@@ -30,8 +31,9 @@ class _PalcoDaSecao extends Palco {
 /// O painel do Entretenimento: a estante e Assistir, a ficha por cima das duas,
 /// o calendário de lançamentos e a janela de adicionar.
 class PaginaEntretenimento extends StatefulWidget {
-  const PaginaEntretenimento({super.key, required this.secao});
+  const PaginaEntretenimento({super.key, required this.secao, required this.aba});
   final SecaoEntretenimento secao;
+  final Aba aba;
   @override
   State<PaginaEntretenimento> createState() => PaginaEntretenimentoState();
 }
@@ -59,7 +61,7 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
   ({Titulo o, String onde, VoidCallback desfaz})? _aviso;
   int _vezAviso = 0;
 
-  late VistaEnt _vista = s.vista;
+  late VistaEnt _vista = s.vistaDe(widget.aba);
   late bool _ler = _vista.ler;
   final _montadas = <bool>{};
 
@@ -89,10 +91,14 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
       // guardada por outra versão: a estante se arruma sozinha
     }
     if (mounted) {
+      // a altura da rolagem é de cada aba
+      if (_memoria case final eu? when m != null) m = MemoriaEstante(m.seq, eu.s, m.pinos, m.enfeites);
       setState(() {
+        if (_lida) _vez++;
         _memoria = m;
         _arrumacao = a;
         _lida = true;
+        _guardado = loja.arrumada;
       });
     }
   }
@@ -100,6 +106,7 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
   @override
   void initState() {
     super.initState();
+    s.telas[widget.aba] = this;
     _porCima.show();
     _montadas.add(_ler);
     s.addListener(_mudouVista);
@@ -108,6 +115,24 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
     _todas();
     if (s.comEstante) unawaited(_leEstante());
     WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _assistir.currentState?.entra() : null);
+  }
+
+  // Outra aba arrumou a estante: esta aqui refaz a dela antes de aparecer.
+  String? _guardado;
+  int _vez = 0;
+  bool _aqui = false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final aqui = TickerMode.valuesOf(context).enabled;
+    if (aqui == _aqui) return;
+    _aqui = aqui;
+    if (!aqui || !_lida) return;
+    // a aba que sai guarda a dela neste mesmo quadro
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final la = loja.arrumada;
+      if (mounted && la != null && la != _guardado) unawaited(_leEstante());
+    });
   }
 
   void _carregou() {
@@ -135,10 +160,11 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
   }
 
   void _mudouVista() {
-    if (s.vista == _vista) return;
-    final troca = s.vista.ler != _ler;
+    final vista = s.vistaDe(widget.aba);
+    if (vista == _vista) return;
+    final troca = vista.ler != _ler;
     setState(() {
-      _vista = s.vista;
+      _vista = vista;
       _ler = _vista.ler;
       if (!_ler) _tiposDeVer = _vista.tipos;
     });
@@ -283,6 +309,7 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
   @override
   void dispose() {
     s.removeListener(_mudouVista);
+    if (s.telas[widget.aba] == this) s.telas.remove(widget.aba);
     loja.removeListener(_carregou);
     _solta?.call();
     // a estante acabou de guardar ao sair: grava já
@@ -321,6 +348,7 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
           ),
   );
   Widget _vistaDe(bool ler) {
+    final vez = _vez;
     final aqui = ler == _ler, saindo = !aqui && _t[0] < 1 && _t.anda;
     return Offstage(
       key: ValueKey(ler),
@@ -341,6 +369,7 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
                 child: ler
                     ? (s.comEstante && _lida
                           ? VistaEstante(
+                              key: ValueKey(vez),
                               controle: _estante,
                               enfeites: const LojaDosEnfeites(),
                               obras: _obras,
@@ -352,8 +381,10 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
                               arrumacao: _arrumacao,
                               memoria: _memoria,
                               aoGuardar: (m) {
+                                if (vez != _vez) return;
                                 _memoria = m;
                                 loja.guardaEstante(m.json());
+                                _guardado = loja.arrumada;
                               },
                               hoje: () => loja.hoje,
                               busca: BuscaEnt(palco: _palco),

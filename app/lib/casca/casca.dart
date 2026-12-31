@@ -1,8 +1,10 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'acessos.dart';
 import 'controle.dart';
 import 'css.dart';
 import 'fundo.dart';
@@ -11,6 +13,7 @@ import 'lateral.dart';
 import 'menu.dart';
 import 'novo.dart';
 import 'paginas.dart';
+import 'painel_pe.dart';
 import 'secao.dart';
 import 'servidor_cartao.dart';
 import 'topo.dart';
@@ -56,12 +59,15 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
   ui.Image? _foto;
   Rect _lugarFoto = Rect.zero;
   Secao? _linhasSaindo;
+  bool _linhasParadas = false;
 
   final _menu = ControleMenu();
   final _raiz = GlobalKey();
   final _paginas = <String, (GlobalKey, Widget)>{};
-  bool _servidor = false;
-  bool _servidorSaindo = false;
+
+  /// O painel do pé da barra: do cartão do servidor ou de Envios.
+  _Painel? _painel;
+  bool _painelSaindo = false;
 
   ControleCasca get _c => widget.controle;
 
@@ -75,12 +81,14 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
     _c.addListener(_mudou);
     _c.paginas.addListener(_apara);
     _c.antesDeTrocar = _antes;
+    _c.aoTrocarAba = _outraAba;
   }
 
   void _desliga(ControleCasca c) {
     c.removeListener(_mudou);
     c.paginas.removeListener(_apara);
     if (c.antesDeTrocar == _antes) c.antesDeTrocar = null;
+    if (c.aoTrocarAba == _outraAba) c.aoTrocarAba = null;
   }
 
   @override
@@ -148,7 +156,12 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
   // ---- troca de seção
   void _antes(Secao de, Secao para) {
     _tempo.termina();
-    if (_c.calmo || (!de.alta && !para.alta)) return;
+    if (_c.calmo) return;
+    if (!de.alta && !para.alta) {
+      _troca = const Troca(Jeito.aba);
+      _tempo.toca(Jeito.aba.dura, fim: _acaba);
+      return;
+    }
     final jeito = de.alta == para.alta
         ? Jeito.simples
         : para.alta
@@ -167,10 +180,21 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
     _tempo.toca(jeito.dura, fim: _acaba);
   }
 
+  /// Outra aba: nada corre nem sobe, o conteúdo dela aparece no lugar.
+  void _outraAba(Secao de, Secao para) {
+    _tempo.termina();
+    if (_c.calmo) return;
+    _troca = const Troca(Jeito.aba);
+    // Entre duas abas de Arquivos os comandos são os mesmos: ficam parados.
+    _linhasParadas = de == para;
+    _tempo.toca(Jeito.aba.dura, fim: _acaba);
+  }
+
   void _acaba() {
     _foto?.dispose();
     _foto = null;
     _linhasSaindo = null;
+    _linhasParadas = false;
     _troca = null;
     if (mounted) setState(() {});
   }
@@ -211,14 +235,14 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
     return KeyEventResult.ignored;
   }
 
-  void _abreServidor() {
-    if (_servidorSaindo) return;
+  void _abrePainel(_Painel p) {
+    if (_painelSaindo) return;
     _menu.some();
     setState(() {
-      if (_servidor) {
-        _servidorSaindo = true;
+      if (_painel == p) {
+        _painelSaindo = true;
       } else {
-        _servidor = true;
+        _painel = p;
       }
     });
   }
@@ -275,15 +299,24 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
           ),
         ),
         if (linhas != null) ...[
-          _linha(0, 56, LinhaCaminho(controle: _c, secao: linhas)),
+          _linha(0, 56, LinhaCaminho(
+              key: ValueKey(_c.chave(linhas)),
+              controle: _c,
+              secao: linhas,
+            )),
           _linha(
             1,
             100,
-            LinhaComandos(secao: linhas, menu: _menu, recuo: BotaoNovo.largura),
+            LinhaComandos(
+              secao: linhas,
+              menu: _menu,
+              recuo: linhas.temNovo ? BotaoNovo.largura : 0,
+            ),
           ),
         ],
         if (jeito != Jeito.simples) _velha(),
-        BotaoNovo(alta: alta, troca: _troca, tempo: _tempo, menu: _menu),
+        if (secao.temNovo)
+          BotaoNovo(alta: alta, troca: _troca, tempo: _tempo, menu: _menu),
         ClipPath(
           clipper: CortePainel(
             tempo: _tempo,
@@ -309,7 +342,7 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
             ],
           ),
         ),
-        if (_servidor) ..._painelServidor(topo),
+        if (_painel case final p?) ..._painelDoPe(p, topo, s.width),
         _menus(s),
       ],
     );
@@ -332,20 +365,28 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
           Expanded(
             child: AnimatedBuilder(
               animation: _tempo,
-              child: RepaintBoundary(child: NavLateral(controle: _c)),
+              child: RepaintBoundary(child: NavLateral(controle: _c, tempo: _tempo)),
               builder: (_, c) => Transform.translate(
                 offset: Offset(0, _troca?.nav(_tempo.value) ?? 0),
                 child: c,
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
+          if (Acessos.temAlgum(_c)) ...[
+            Acessos(
+              controle: _c,
+              aberto: _painel == _Painel.envios && !_painelSaindo,
+              aoAbrir: () => _abrePainel(_Painel.envios),
+            ),
+            const SizedBox(height: 10),
+          ],
           CartaoServidor(
             fonte: _c.servidor,
             miudo: _miudo,
             canto: _canto,
-            aberto: _servidor && !_servidorSaindo,
-            aoTocar: _abreServidor,
+            aberto: _painel == _Painel.servidor && !_painelSaindo,
+            aoTocar: () => _abrePainel(_Painel.servidor),
           ),
         ],
       ),
@@ -364,7 +405,7 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
           animation: _tempo,
           child: RepaintBoundary(child: linha),
           builder: (_, c) {
-            final (o, dy) = _tempo.anda && _troca != null
+            final (o, dy) = _tempo.anda && _troca != null && !_linhasParadas
                 ? _troca!.linha(_tempo.value, i)
                 : (1.0, 0.0);
             return Opacity(
@@ -403,27 +444,38 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
     },
   );
 
-  List<Widget> _painelServidor(double topo) => [
+  List<Widget> _painelDoPe(_Painel p, double topo, double largura) => [
     Positioned.fill(
       top: topo,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: true,
-        onTap: _abreServidor,
+        onTap: () => _abrePainel(p),
       ),
     ),
     Positioned(
       left: _c.recolhida ? 68 : 236,
       top: 0,
       bottom: 12,
-      width: 492,
-      child: PainelServidor(
-        fonte: _c.servidor,
-        saindo: _servidorSaindo,
-        aoFechar: _abreServidor,
+      width: math.min(
+        p == _Painel.envios ? _c.envios!.largura : 492,
+        largura - (_c.recolhida ? 68 : 236) - 12,
+      ),
+      child: PainelDoPe(
+        key: ValueKey(p),
+        rotulo: p == _Painel.envios ? _c.envios!.rotulo : _c.servidor.value.nome,
+        saindo: _painelSaindo,
+        aoFechar: () => _abrePainel(p),
         aoSumir: () {
-          if (mounted) setState(() => _servidor = _servidorSaindo = false);
+          if (!mounted) return;
+          setState(() {
+            _painel = null;
+            _painelSaindo = false;
+          });
         },
+        child: p == _Painel.envios
+            ? Builder(builder: _c.envios!.painel)
+            : PainelServidor(fonte: _c.servidor),
       ),
     ),
   ];
@@ -464,6 +516,8 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
     },
   );
 }
+
+enum _Painel { servidor, envios }
 
 class _PintorFoto extends CustomPainter {
   _PintorFoto(this.foto, this.troca, this.tempo) : super(repaint: tempo);

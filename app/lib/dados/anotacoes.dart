@@ -211,9 +211,11 @@ class LojaAnotacoes extends ChangeNotifier {
   bool _textoMudou = false;
 
   /// O editor aberto entrega o documento só na hora de gravar.
+  /// Com a mesma nota em duas abas, vale o da aba à vista.
   final _vivos = <String, Doc Function()>{};
   void acompanha(String id, Doc Function() doc) => _vivos[id] = doc;
-  void larga(String id) {
+  void larga(String id, Doc Function() doc) {
+    if (_vivos[id] != doc) return;
     if (_sujas.contains((Colecoes.notas, id))) _colhe(id);
     _vivos.remove(id);
   }

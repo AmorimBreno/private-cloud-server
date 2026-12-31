@@ -7,8 +7,11 @@ import 'package:flutter/widgets.dart';
 /// custa memória, não processador. A mais antiga sai da árvore e volta pelo
 /// que guardou no [PageStorage] (rolagem) e na loja (dados).
 class ControlePaginas extends ChangeNotifier {
-  ControlePaginas(this._atual, {this.limite = 3}) : _ordem = [_atual];
+  ControlePaginas(this._atual, {this.limite = 3, this.frente}) : _ordem = [_atual];
   final int limite;
+
+  /// As que têm preferência para ficar quando passa do limite.
+  final bool Function(String id)? frente;
   String _atual;
   final List<String> _ordem;
 
@@ -49,7 +52,8 @@ class ControlePaginas extends ChangeNotifier {
 
   void _apara() {
     while (_ordem.length > limite) {
-      _ordem.removeAt(0);
+      final i = _ordem.indexWhere((x) => x != _atual && !(frente?.call(x) ?? false));
+      _ordem.removeAt(i < 0 ? 0 : i);
     }
   }
 }

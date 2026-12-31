@@ -25,8 +25,8 @@ class AppEnt {
   PaginaEntretenimentoState get tela => secao.tela!;
 
   Future<void> abre(WidgetTester t, {Size tela = const Size(1280, 880), bool calmo = false, VistaEnt vista = VistaEnt.assistir}) async {
-    secao.vista = vista;
     controle.vaiSecao(secao.id);
+    secao.vista = vista;
     await monta(t, ScrollConfiguration(behavior: const RolagemDoDesign(), child: Casca(controle: controle, janela: JanelaFalsa())), tela: tela, calmo: calmo, painel: false);
     await passa(t, 900);
   }

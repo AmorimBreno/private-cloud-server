@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -823,7 +824,11 @@ class LojaEntretenimento extends ChangeNotifier {
 
   /// O que a estante guardou da última vez.
   Future<Map<String, Object?>?> leEstante() async =>
-      _estante ?? (await nucleo?.documentos.le(Colecoes.ajustes, 'estante'))?.corpo;
+      _estante ??= (await nucleo?.documentos.le(Colecoes.ajustes, 'estante'))?.corpo;
+
+  /// O que está arrumado agora, sem a altura da rolagem: muda só quando algo
+  /// muda de lugar.
+  String? get arrumada => _estante == null ? null : jsonEncode({..._estante!}..remove('s'));
 
   /// Uma arrumação de partida, trecho por trecho. Só os dados de mostra têm.
   Future<Map<String, Object?>?> leArrumacao() async =>

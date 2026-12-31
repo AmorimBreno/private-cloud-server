@@ -8,7 +8,7 @@ import 'package:flutter/widgets.dart';
 import '../movimento/transicao.dart';
 import 'css.dart';
 
-/// Os três jeitos de trocar de seção.
+/// Os jeitos de trocar o que está à vista.
 enum Jeito {
   /// De Arquivos para uma seção alta: o painel sobe até as abas.
   sobe(640),
@@ -17,7 +17,10 @@ enum Jeito {
   desce(520),
 
   /// Entre seções altas: a velha apaga e a nova acende.
-  simples(230);
+  simples(230),
+
+  /// Outra aba: tudo já está no lugar e o conteúdo só aparece.
+  aba(200);
 
   const Jeito(this.dura);
   final double dura;
@@ -43,6 +46,9 @@ class Troca {
   const Troca(this.jeito);
   final Jeito jeito;
   bool get sobe => jeito == Jeito.sobe;
+
+  /// A borda do painel se mexe.
+  bool get molda => jeito == Jeito.sobe || jeito == Jeito.desce;
 
   /// Altura da borda de cima. O meio puxa, a direita vai atrás e o canto
   /// arredondado chega por último: cada um pergunta com o seu [atraso].
@@ -76,6 +82,7 @@ class Troca {
       return (1 - p, (8 + i * 4) * p);
     }
     if (jeito == Jeito.simples) return (0, 0);
+    if (jeito == Jeito.aba) return (aparece(t), 0);
     final p = trecho(t, 240, atraso: 270, curva: curvaPadrao);
     return (p, -8 * (1 - p));
   }
@@ -84,7 +91,7 @@ class Troca {
   double nav(double t) {
     const c = Cubic(.65, 0, .25, 1);
     switch (jeito) {
-      case Jeito.simples:
+      case Jeito.simples || Jeito.aba:
         return 0;
       case Jeito.desce:
         return -32 * (1 - trecho(t, 420, curva: c));
@@ -110,8 +117,12 @@ class Troca {
         return (trecho(t, 260, atraso: 200, curva: Curves.easeOut), 0);
       case Jeito.simples:
         return (trecho(t, 180, atraso: 50, curva: Curves.easeOut), 0);
+      case Jeito.aba:
+        return (aparece(t), 0);
     }
   }
+
+  static double aparece(double t) => trecho(t, Jeito.aba.dura, curva: Curves.easeOut);
 
   /// Opacidade da foto da página que sai.
   double velha(double t) =>
@@ -120,6 +131,7 @@ class Troca {
         Jeito.sobe => trecho(t, 200, curva: Curves.easeOut),
         Jeito.desce => trecho(t, 180, curva: Curves.easeOut),
         Jeito.simples => trecho(t, 120, curva: curvaSaida),
+        Jeito.aba => 1,
       };
 
   /// A borda de cima do painel neste instante, aberta embaixo.
@@ -171,7 +183,7 @@ class PintorPainel extends CustomPainter {
   void paint(Canvas canvas, Size s) {
     final x = larguraLado(lado.value), t = troca;
     canvas.clipRect(Offset.zero & s);
-    if (tempo.anda && t != null && t.jeito != Jeito.simples) {
+    if (tempo.anda && t != null && t.molda) {
       final cima = t.cima(tempo.value, x, s);
       final corpo = Path.from(cima)
         ..lineTo(s.width, s.height + 2)
@@ -255,7 +267,7 @@ class CortePainel extends CustomClipper<Path> {
   @override
   Path getClip(Size s) {
     final x = larguraLado(lado.value), t = troca;
-    if (tempo.anda && t != null && t.jeito != Jeito.simples) {
+    if (tempo.anda && t != null && t.molda) {
       return t.corte(tempo.value, x, s);
     }
     final y = alta ? Medidas.alto : Medidas.baixo;

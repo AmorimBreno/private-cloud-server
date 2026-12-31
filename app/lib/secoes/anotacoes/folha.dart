@@ -55,9 +55,19 @@ class EditorDaNota {
     aoTrocar?.call();
   }
 
+  /// A aba desta nota veio para a frente: pega o que outra aba escreveu nela e
+  /// passa a ser quem entrega o documento.
+  void aVista() {
+    loja.colhe();
+    final n = loja.nota(id);
+    if (n == null) return;
+    if (!identical(n.corpo['doc'], _meu)) editor = _novo();
+    loja.acompanha(id, _entrega);
+  }
+
   void dispose() {
     loja
-      ..larga(id)
+      ..larga(id, _entrega)
       ..removeListener(_confere);
   }
 }
@@ -103,6 +113,12 @@ class FolhaAbertaState extends State<FolhaAberta> with TickerProviderStateMixin 
     rola.addListener(() => _rolado.value = rola.offset > 1);
     if (widget.focaTitulo) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _focoTitulo.requestFocus() : null);
     if (!widget.focaTitulo) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _foco.requestFocus() : null);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (TickerMode.valuesOf(context).enabled) _doc.aVista();
   }
 
   @override

@@ -8,7 +8,6 @@ import '../comum/icones.dart';
 import 'css.dart';
 import 'desenho.dart';
 import 'lateral.dart';
-import 'menu.dart';
 import 'servidor.dart';
 import 'toque.dart';
 
@@ -314,113 +313,14 @@ class CartaoServidor extends StatelessWidget {
   );
 }
 
-/// O painel que abre do cartão. Ele mesmo anima a entrada e a saída.
-class PainelServidor extends StatefulWidget {
-  const PainelServidor({
-    super.key,
-    required this.fonte,
-    required this.saindo,
-    required this.aoFechar,
-    required this.aoSumir,
-  });
+/// O painel aberto pelo cartão do servidor.
+class PainelServidor extends StatelessWidget {
+  const PainelServidor({super.key, required this.fonte});
   final FonteServidor fonte;
-  final bool saindo;
-  final VoidCallback aoFechar;
-
-  /// Terminou de sair.
-  final VoidCallback aoSumir;
 
   @override
-  State<PainelServidor> createState() => _PainelServidorState();
-}
-
-class _PainelServidorState extends State<PainelServidor>
-    with TickerProviderStateMixin {
-  late final _tempo = LinhaTempo(this);
-  final _foco = FocusScopeNode(debugLabel: 'servidor');
-  FocusNode? _antes;
-  bool _entrou = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_entrou) return;
-    _entrou = true;
-    _antes = FocusManager.instance.primaryFocus;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _foco.requestFocus();
-    });
-    if (!semMovimento(context)) _tempo.toca(340);
-  }
-
-  @override
-  void didUpdateWidget(PainelServidor v) {
-    super.didUpdateWidget(v);
-    if (!widget.saindo || v.saindo) return;
-    if (semMovimento(context)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => widget.aoSumir());
-    } else {
-      _tempo.toca(200, fim: widget.aoSumir);
-    }
-  }
-
-  @override
-  void dispose() {
-    if (_foco.hasFocus) _antes?.requestFocus();
-    _foco.dispose();
-    _tempo.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FocusScope(
-    node: _foco,
-    onKeyEvent: (_, e) {
-      if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) {
-        widget.aoFechar();
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
-    },
-    child: ValueListenableBuilder(
-      valueListenable: widget.fonte,
-      builder: (context, e, _) => Semantics(
-        scopesRoute: true,
-        namesRoute: true,
-        explicitChildNodes: true,
-        label: e.nome,
-        child: LayoutBuilder(
-          builder: (_, _) => AnimatedBuilder(
-            animation: _tempo,
-            child: _corpo(e),
-            builder: (_, filho) {
-              final t = _tempo.value;
-              final double v, s;
-              if (widget.saindo) {
-                v = 1 - trecho(t, 190, curva: curvaSaida);
-                s = .92 + .08 * v;
-              } else {
-                v = trecho(t, 340, curva: curvaQuica);
-                s = .88 + .12 * v;
-              }
-              return CustomSingleChildLayout(
-                delegate: const _Pe(),
-                child: _EscalaDoPe(
-                  escala: s,
-                  child: Vidro(
-                    raio: 28,
-                    fundo: const Color.fromRGBO(255, 255, 255, .78),
-                    opacidade: v,
-                    child: filho!,
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder(valueListenable: fonte, builder: (_, e, _) => _corpo(e));
 
   Widget _corpo(EstadoServidor e) => SizedBox(
     width: 492,
@@ -625,32 +525,6 @@ class _PainelServidorState extends State<PainelServidor>
       ],
     );
   }
-}
-
-/// Encosta no canto de baixo à esquerda do espaço que recebe.
-class _Pe extends SingleChildLayoutDelegate {
-  const _Pe();
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints c) => c.loosen();
-  @override
-  Offset getPositionForChild(Size size, Size filho) =>
-      Offset(0, size.height - filho.height);
-  @override
-  bool shouldRelayout(_Pe v) => false;
-}
-
-/// Cresce a partir de 30 px acima do canto de baixo, na altura do cartão.
-class _EscalaDoPe extends StatelessWidget {
-  const _EscalaDoPe({required this.escala, required this.child});
-  final double escala;
-  final Widget child;
-  @override
-  Widget build(BuildContext context) => Transform(
-    alignment: Alignment.bottomLeft,
-    origin: const Offset(0, -30),
-    transform: Matrix4.diagonal3Values(escala, escala, 1),
-    child: child,
-  );
 }
 
 class _GavetasComSombra extends CustomPainter {

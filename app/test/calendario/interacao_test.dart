@@ -1,6 +1,8 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:meu_drive/casca/casca.dart';
 import 'package:meu_drive/comum/comum.dart';
 import 'package:meu_drive/nucleo/nucleo.dart';
 import 'package:meu_drive/secoes/anotacoes/pecas.dart' show FotoNota;
@@ -14,6 +16,7 @@ import 'package:meu_drive/secoes/calendario/vista/grade.dart';
 import 'package:meu_drive/secoes/calendario/vista/mes.dart' show VistaMes;
 import 'package:meu_drive/secoes/calendario/vista/mes_semana.dart' show SemanaDoMes;
 
+import '../casca/apoio.dart' show servidorExemplo;
 import 'apoio.dart';
 
 /// Percorre cada controle da seção dentro da casca, com o núcleo falso.
@@ -499,6 +502,7 @@ void main() {
     final a = AvisosFalsos();
     var pediu = 0;
     final s = SecaoCalendario(p.nucleo, avisos: a, aoPedirTela: () => pediu++);
+    ControleCasca(secoes: [s], servidor: ValueNotifier(servidorExemplo));
     await s.loja.carrega();
     Agora.minutoFixo = 839;
     s.vigia!.confere();

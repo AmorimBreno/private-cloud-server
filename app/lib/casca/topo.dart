@@ -148,12 +148,15 @@ class _BotaoAba extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([aba, controle.secao]),
-    builder: (_, _) {
+    listenable: aba,
+    builder: (_, _) => ListenableBuilder(listenable: aba.secao, builder: _botao),
+  );
+
+  Widget _botao(BuildContext context, Widget? _) {
       final atual = aba == controle.aba;
-      final emOutra = atual && controle.secao != controle.secoes.first;
+      final emOutra = aba.secao != controle.secoes.first;
       final titulo = emOutra
-          ? controle.secao.titulo
+          ? aba.secao.titulo(aba)
           : aba.lugar.isEmpty
           ? 'Início'
           : aba.lugar.last.nome;
@@ -177,7 +180,12 @@ class _BotaoAba extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   spacing: 9,
                   children: [
-                    if (!emOutra)
+                    if (controle.extras.contains(aba.secao))
+                      Opacity(
+                        opacity: atual ? 1 : .6,
+                        child: Icone(aba.secao.icone, tamanho: 20),
+                      )
+                    else if (!emOutra)
                       Icone(
                         aba.lugar.isEmpty
                             ? IconesCasca.casa
@@ -220,8 +228,7 @@ class _BotaoAba extends StatelessWidget {
           ],
         ),
       );
-    },
-  );
+  }
 }
 
 /// Arraste e clique duplo da barra, sem atrasar o clique simples das abas.
@@ -357,20 +364,28 @@ class _LinhaCaminhoState extends State<LinhaCaminho>
       child: LayoutBuilder(
         builder: (context, cx) => Row(
           children: [
-            _seta('Voltar', Icones.esquerda, c.aba.podeVoltar, c.voltar),
+            _seta('Voltar', Icones.esquerda, c.podeVoltar, c.voltar),
             const SizedBox(width: 4),
-            _seta('Avançar', Icones.direita, c.aba.podeAvancar, c.avancar),
+            _seta('Avançar', Icones.direita, c.podeAvancar, c.avancar),
             const SizedBox(width: 12),
             Expanded(
               child: Semantics(
                 container: true,
                 explicitChildNodes: true,
                 label: 'Caminho',
-                child: Trilha(
-                  caminho: c.destino,
-                  serie: c.aba.numero,
-                  aoTocar: (i) => c.vai(c.destino.take(i).toList()),
-                ),
+                child: widget.secao == c.secoes.first
+                    ? Trilha(
+                        caminho: c.destino,
+                        serie: c.aba.numero,
+                        aoTocar: (i) => c.vai(c.destino.take(i).toList()),
+                      )
+                    : Row(
+                        spacing: 8,
+                        children: [
+                          Icone(widget.secao.icone, tamanho: 21),
+                          Linha(widget.secao.nome, tamanho: 16, peso: 700),
+                        ],
+                      ),
               ),
             ),
             if (busca != null) ...[
@@ -515,17 +530,18 @@ class LinhaComandos extends StatelessWidget {
               clipBehavior: Clip.hardEdge,
               child: Row(
                 children: [
-                  for (final g in secao.comandos)
+                  for (final (i, g) in secao.comandos.indexed)
                     if (g.isNotEmpty) ...[
-                      const SizedBox(width: 2),
-                      Container(
+                      // Sem o Novo antes, o primeiro grupo não tem risco.
+                      if (i > 0 || recuo > 0) const SizedBox(width: 2),
+                      if (i > 0 || recuo > 0) Container(
                         width: 1,
                         height: 16,
                         margin: const EdgeInsets.symmetric(horizontal: 5),
                         color: const Color.fromRGBO(22, 24, 29, .14),
                       ),
-                      for (final c in g) ...[
-                        const SizedBox(width: 2),
+                      for (final (j, c) in g.indexed) ...[
+                        if (i > 0 || j > 0 || recuo > 0) const SizedBox(width: 2),
                         BotaoComando(c, menu),
                       ],
                     ],

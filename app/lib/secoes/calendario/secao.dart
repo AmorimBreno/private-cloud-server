@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../casca/controle.dart' show Aba;
+import '../../casca/controle.dart' show Aba, PorAba;
 import '../../casca/secao.dart';
 import '../../comum/icones.dart';
 import '../../dados/calendario.dart';
@@ -31,8 +31,6 @@ class SecaoCalendario extends Secao {
     this.aoPedirTela,
   })
     : loja = LojaCalendario(nucleo, obras: obras) {
-    c = ControleCalendario(loja)..aoAbrirPagina = aoAbrirPagina;
-    c.addListener(notifyListeners);
     loja.carrega();
     if (avisos == null) return;
     avisos.aoTocar = abreEvento;
@@ -55,7 +53,17 @@ class SecaoCalendario extends Secao {
   }
 
   final LojaCalendario loja;
-  late final ControleCalendario c;
+
+  /// O dia e a vista de cada aba.
+  late final _c = PorAba<ControleCalendario>(
+    (_) => ControleCalendario(loja)
+      ..aoAbrirPagina = aoAbrirPagina
+      ..addListener(notifyListeners),
+    (c) => c.dispose(),
+  );
+
+  /// O da aba à vista.
+  ControleCalendario get c => _c.de(moldura.aba);
   final void Function(String id)? aoAbrirPagina, aoAbrirObra, aoAbrirLink;
 
   @override
@@ -69,7 +77,7 @@ class SecaoCalendario extends Secao {
 
   @override
   Widget pagina(BuildContext context, Aba aba) => CascaDoCalendario(
-    c,
+    _c.de(aba),
     ligacoes: (f) => Ligacoes(
       aoAbrirPagina: aoAbrirPagina,
       aoAbrirObra: aoAbrirObra,
@@ -78,6 +86,9 @@ class SecaoCalendario extends Secao {
       child: f,
     ),
   );
+
+  @override
+  void fechouAba(Aba aba) => _c.fecha(aba);
 
   @override
   Widget lateral(BuildContext context) => LadoDoCalendario(c);
@@ -110,9 +121,7 @@ class SecaoCalendario extends Secao {
   @override
   void dispose() {
     vigia?.dispose();
-    c
-      ..removeListener(notifyListeners)
-      ..dispose();
+    _c.solta();
     loja.dispose();
     super.dispose();
   }

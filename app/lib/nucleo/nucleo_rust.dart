@@ -55,6 +55,12 @@ class NucleoRust implements Nucleo {
   late final sincronia = _Sincronia(this);
   @override
   late final conta = _Conta(this);
+  @override
+  late final lixeira = _Lixeira();
+  @override
+  late final aparelhos = _Aparelhos();
+  @override
+  late final atualizacoes = _Atualizacoes();
 
   Future<void> _comeca() async {
     _escuta = _p.escuta().listen(_avisos.add);
@@ -397,6 +403,9 @@ class _Conta implements Conta {
       .where((c) => c != null)
       .map((c) => c!.sessao == null ? null : _sessao(c.sessao!));
 
+  @override
+  Future<SituacaoServidor> situacao(String servidor) async => throw _falta;
+
   Future<Sessao> _entra(bool nova, String servidor, String usuario, String senha, String aparelho) async => _sessao(
     await _erros(() => _n._p.entra(nova: nova, servidor: servidor, usuario: usuario, senha: senha, aparelho: aparelho)),
   );
@@ -416,4 +425,38 @@ class _Conta implements Conta {
   }) => _entra(true, servidor, usuario, senha, aparelho);
   @override
   Future<void> sai() => _erros(_n._p.sai);
+}
+
+// TODO(nucleo): o Rust ainda não fala destas rotas.
+const _falta = ErroNucleo(CodigoErro.recusado, 'Ainda não disponível.');
+
+class _Lixeira implements Lixeira {
+  @override
+  Future<ConteudoLixeira> lista() async => throw _falta;
+  @override
+  Future<ResultadoLixeira> restaura(List<ItemLixeira> itens) async => throw _falta;
+  @override
+  Future<ResultadoLixeira> excluiDeVez(List<ItemLixeira> itens) async => throw _falta;
+  @override
+  Future<void> esvazia() async => throw _falta;
+  @override
+  Stream<void> observa() => const Stream.empty();
+}
+
+class _Aparelhos implements Aparelhos {
+  @override
+  Future<List<Aparelho>> lista() async => throw _falta;
+  @override
+  Future<Aparelho> renomeia(String id, String nome) async => throw _falta;
+  @override
+  Future<void> desconecta(String id) async => throw _falta;
+}
+
+class _Atualizacoes implements Atualizacoes {
+  @override
+  Future<VersaoNova?> procura() async => null;
+  @override
+  Stream<double> baixa(VersaoNova versao) => Stream.error(_falta);
+  @override
+  Future<String?> instalador(VersaoNova versao) async => null;
 }

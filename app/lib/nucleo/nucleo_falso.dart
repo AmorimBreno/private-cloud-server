@@ -57,7 +57,15 @@ class NucleoFalso implements Nucleo {
   late final ContaFalsa conta = ContaFalsa(this);
 
   @override
+  late final LixeiraFalsa lixeira = LixeiraFalsa(this);
+  @override
+  late final AparelhosFalsos aparelhos = AparelhosFalsos(this);
+  @override
+  late final AtualizacoesFalsas atualizacoes = AtualizacoesFalsas(this);
+
+  @override
   Future<void> fecha() async {
+    lixeira._avisos.close();
     documentos._avisos.close();
     arquivos._avisos.close();
     transferencias._avisos.close();
@@ -678,6 +686,21 @@ class ContaFalsa implements Conta {
     _avisos.add(s);
   }
 
+  /// O que [situacao] responde e a senha que [entra] aceita (nula: qualquer uma).
+  SituacaoServidor servidor = const SituacaoServidor(
+    endereco: 'https://casa.exemplo.ts.net',
+    nome: 'Notebook de casa',
+    versao: '0.7.0',
+    temDono: true,
+  );
+  String? senhaCerta;
+
+  @override
+  Future<SituacaoServidor> situacao(String endereco) => _n._responde(() {
+    if (!_n.rede) throw const ErroNucleo(CodigoErro.semConexao, 'Sem conexão com o servidor.');
+    return servidor;
+  });
+
   @override
   Sessao? get sessao => _sessao;
   @override
@@ -690,7 +713,7 @@ class ContaFalsa implements Conta {
     required String aparelho,
   }) => _n._responde(() {
     if (!_n.rede) throw const ErroNucleo(CodigoErro.semConexao, 'Sem conexão com o servidor.');
-    if (senha.isEmpty) throw const ErroNucleo(CodigoErro.senhaErrada, 'Usuário ou senha não conferem.');
+    if (senha.isEmpty || senhaCerta != null && senha != senhaCerta) throw const ErroNucleo(CodigoErro.senhaErrada, 'Usuário ou senha não conferem.');
     final s = Sessao(servidor: servidor, usuario: usuario, aparelho: aparelho);
     _muda(s);
     _n.sincronia._avisa();
@@ -708,4 +731,102 @@ class ContaFalsa implements Conta {
     _muda(null);
     _n.sincronia._avisa();
   });
+}
+
+void _comRede(NucleoFalso n) {
+  if (!n.rede) throw const ErroNucleo(CodigoErro.semConexao, 'Sem conexão com o servidor.');
+}
+
+class LixeiraFalsa implements Lixeira {
+  LixeiraFalsa(this._n);
+  final NucleoFalso _n;
+  final _avisos = StreamController<void>.broadcast();
+  final List<ItemLixeira> semeados = [];
+
+  /// Ids que [restaura] e [excluiDeVez] recusam.
+  final Set<String> recusa = {};
+
+  @override
+  Future<ConteudoLixeira> lista() => _n._responde(
+    () => ConteudoLixeira(
+      itens: [...semeados]..sort((a, b) => b.apagadoEm.compareTo(a.apagadoEm)),
+      bytes: semeados.fold(0, (s, i) => s + i.tamanho),
+      daRede: _n.rede,
+    ),
+  );
+  Future<ResultadoLixeira> _tira(List<ItemLixeira> itens) => _n._responde(() {
+    _comRede(_n);
+    final bons = [for (final i in itens) if (!recusa.contains(i.id)) i.id];
+    semeados.removeWhere((i) => bons.contains(i.id));
+    _avisos.add(null);
+    return ResultadoLixeira(
+      feitos: bons,
+      falhas: {
+        for (final i in itens)
+          if (recusa.contains(i.id)) i.id: const ErroNucleo(CodigoErro.recusado, 'O servidor recusou o pedido.'),
+      },
+    );
+  });
+  @override
+  Future<ResultadoLixeira> restaura(List<ItemLixeira> itens) => _tira(itens);
+  @override
+  Future<ResultadoLixeira> excluiDeVez(List<ItemLixeira> itens) => _tira(itens);
+  @override
+  Future<void> esvazia() => _n._responde(() {
+    _comRede(_n);
+    semeados.clear();
+    _avisos.add(null);
+  });
+  @override
+  Stream<void> observa() => _avisos.stream;
+}
+
+class AparelhosFalsos implements Aparelhos {
+  AparelhosFalsos(this._n);
+  final NucleoFalso _n;
+  final List<Aparelho> semeados = [];
+
+  @override
+  Future<List<Aparelho>> lista() => _n._responde(() {
+    _comRede(_n);
+    return [...semeados];
+  });
+  @override
+  Future<Aparelho> renomeia(String id, String nome) => _n._responde(() {
+    _comRede(_n);
+    final i = semeados.indexWhere((a) => a.id == id), a = semeados[i];
+    return semeados[i] = Aparelho(id: id, nome: nome, tipo: a.tipo, vistoEm: a.vistoEm, este: a.este, versao: a.versao);
+  });
+  @override
+  Future<void> desconecta(String id) => _n._responde(() {
+    _comRede(_n);
+    semeados.removeWhere((a) => a.id == id);
+  });
+}
+
+class AtualizacoesFalsas implements Atualizacoes {
+  AtualizacoesFalsas(this._n);
+  final NucleoFalso _n;
+  VersaoNova? nova;
+
+  /// O teste empurra o andamento por aqui; em 1 o instalador existe.
+  StreamController<double>? andamento;
+  bool _baixada = false;
+
+  @override
+  Future<VersaoNova?> procura() => _n._responde(() {
+    _comRede(_n);
+    return nova;
+  });
+  @override
+  Stream<double> baixa(VersaoNova versao) {
+    final c = andamento = StreamController<double>();
+    return c.stream.map((x) {
+      _baixada = x >= 1;
+      return x;
+    });
+  }
+
+  @override
+  Future<String?> instalador(VersaoNova versao) async => _baixada ? 'instalador-falso.exe' : null;
 }

@@ -9,6 +9,7 @@ import 'controle.dart';
 import 'css.dart';
 import 'secao.dart';
 import 'toque.dart';
+import 'troca.dart';
 
 /// Quanto a barra lateral está recolhida. As peças daqui leem isto para
 /// acompanhar o movimento sem reconstruir a coluna.
@@ -42,8 +43,9 @@ const _clara = Color.fromRGBO(255, 255, 255, .72);
 
 /// A pílula branca que corre entre itens da barra.
 class _PilulaLado extends StatefulWidget {
-  const _PilulaLado({required this.y});
+  const _PilulaLado({required this.y, this.pula = false});
   final double y;
+  final bool pula;
   @override
   State<_PilulaLado> createState() => _PilulaLadoState();
 }
@@ -55,7 +57,12 @@ class _PilulaLadoState extends State<_PilulaLado>
   @override
   void didUpdateWidget(_PilulaLado v) {
     super.didUpdateWidget(v);
-    _y.vai(widget.y, ms: 340, curva: curvaQuica, pula: semMovimento(context));
+    _y.vai(
+      widget.y,
+      ms: 340,
+      curva: curvaQuica,
+      pula: widget.pula || semMovimento(context),
+    );
   }
 
   @override
@@ -152,11 +159,14 @@ class ItensSecoes extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final secoes = controle.secoes;
+    final atual = secoes.indexOf(controle.secao);
     return SizedBox(
       height: secoes.length * 38 - 2,
       child: Stack(
         children: [
-          _PilulaLado(y: secoes.indexOf(controle.secao) * 38.0),
+          // Em Lixeira e Ajustes nenhuma das quatro está acesa.
+          if (atual >= 0)
+            _PilulaLado(y: atual * 38.0, pula: controle.porAba),
           for (final (i, s) in secoes.indexed)
             Positioned(
               left: 0,
@@ -227,7 +237,7 @@ class _ListaLateralState extends State<ListaLateral>
     super.didChangeDependencies();
     if (_entrou) return;
     _entrou = true;
-    if (!semMovimento(context)) _tempo.toca(480);
+    if (!chegaPronta(context)) _tempo.toca(480);
   }
 
   @override
@@ -443,10 +453,26 @@ class AtalhoLateral extends StatelessWidget {
   );
 }
 
+/// `true` quando o que a seção põe na barra deve nascer já no lugar: a pessoa
+/// pediu menos movimento ou veio de outra aba.
+bool chegaPronta(BuildContext c) =>
+    semMovimento(c) ||
+    (c.getInheritedWidgetOfExactType<_Chegada>()?.pronta ?? false);
+
+class _Chegada extends InheritedWidget {
+  const _Chegada({required this.pronta, required super.child});
+  final bool pronta;
+  @override
+  bool updateShouldNotify(_Chegada v) => false;
+}
+
 /// A coluna das seções com o que a seção à vista põe embaixo.
 class NavLateral extends StatelessWidget {
-  const NavLateral({super.key, required this.controle});
+  const NavLateral({super.key, required this.controle, required this.tempo});
   final ControleCasca controle;
+
+  /// O da troca em curso.
+  final LinhaTempo tempo;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -459,7 +485,12 @@ class NavLateral extends StatelessWidget {
         primary: false,
         slivers: [
           SliverToBoxAdapter(child: ItensSecoes(controle: controle)),
-          _DaSecao(key: ValueKey(controle.secao.id), secao: controle.secao),
+          // Uma por aba: a árvore de notas e o mês pequeno também são só dela.
+          _DaSecao(
+            key: ValueKey(controle.chave(controle.secao)),
+            secao: controle.secao,
+            tempo: controle.porAba && controle.secao.alta ? tempo : null,
+          ),
         ],
       ),
     ),
@@ -467,14 +498,27 @@ class NavLateral extends StatelessWidget {
 }
 
 class _DaSecao extends StatelessWidget {
-  const _DaSecao({super.key, required this.secao});
+  const _DaSecao({super.key, required this.secao, this.tempo});
   final Secao secao;
+  final LinhaTempo? tempo;
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: secao,
     builder: (context, _) {
-      final l = secao.lateral(context);
-      if (l == null) return const SliverToBoxAdapter();
+      final dela = secao.lateral(context);
+      if (dela == null) return const SliverToBoxAdapter();
+      final t = tempo;
+      final l = _Chegada(
+        pronta: t != null,
+        child: AnimatedBuilder(
+          animation: t ?? kAlwaysCompleteAnimation,
+          child: dela,
+          builder: (_, c) => Opacity(
+            opacity: t != null && t.anda ? Troca.aparece(t.value) : 1,
+            child: c,
+          ),
+        ),
+      );
       return secao.lateralRola
           ? SliverFillRemaining(
               child: Padding(padding: const EdgeInsets.only(top: 2), child: l),

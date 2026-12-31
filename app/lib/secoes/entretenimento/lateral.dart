@@ -34,7 +34,7 @@ class _EmAndamentoState extends State<EmAndamento> with SingleTickerProviderStat
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _mede();
-      _t.vai(0, 1, seco: calmo(context));
+      _t.vai(0, 1, seco: chegaPronta(context));
     });
   }
 

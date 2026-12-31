@@ -14,7 +14,6 @@ class SecaoFalsa extends Secao {
     this.nome,
     this.icone, {
     this.alta = true,
-    this.umaPorAba = false,
     this.novos = const [],
     this.lugarNoNovo = 0,
     this.cor = const Color(0xff9d7fdc),
@@ -27,8 +26,6 @@ class SecaoFalsa extends Secao {
   final DadoIcone icone;
   @override
   final bool alta;
-  @override
-  final bool umaPorAba;
   @override
   final int lugarNoNovo;
   final List<(String, DadoIcone)> novos;
@@ -198,9 +195,11 @@ const servidorExemplo = EstadoServidor(
 );
 
 class Banca {
-  Banca({EstadoServidor servidor = servidorExemplo})
+  Banca({EstadoServidor servidor = servidorExemplo, this.extras = const [], this.envios})
     : servidor = ValueNotifier(servidor);
   final ValueNotifier<EstadoServidor> servidor;
+  final List<Secao> extras;
+  final AcessoPainel? envios;
   final janela = JanelaFalsa();
 
   late final arquivos = SecaoFalsa(
@@ -208,7 +207,6 @@ class Banca {
     'Arquivos',
     Icones.pasta,
     alta: false,
-    umaPorAba: true,
     novos: const [('Pasta', Icones.pasta), ('Arquivo', Icones.arquivo)],
   )..lado = _lado;
   late final anotacoes = SecaoFalsa(
@@ -254,6 +252,8 @@ class Banca {
   late final controle = ControleCasca(
     secoes: [arquivos, anotacoes, entretenimento, calendario],
     servidor: servidor,
+    extras: extras,
+    envios: envios,
   );
 
   Widget _lado(BuildContext context) {

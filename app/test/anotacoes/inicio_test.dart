@@ -122,7 +122,7 @@ void main() {
     final folha = find.byType(CartaoNota).first, n = (t.widget(folha) as CartaoNota).n;
     await t.tap(folha, kind: PointerDeviceKind.mouse);
     await m.assenta(1600);
-    expect(m.secao.titulo, n.nome);
+    expect(m.secao.titulo(m.secao.moldura.aba), n.nome);
     expect(t.takeException(), isNull);
     await t.enterText(find.byWidgetPredicate((w) => w is EditableText && w.controller.text == n.titulo), 'Outro título');
     await m.assenta(2600);

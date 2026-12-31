@@ -214,7 +214,7 @@ class _VistaEstanteState extends State<VistaEstante>
 
   @override
   void dispose() {
-    widget.controle?._v = null;
+    if (widget.controle?._v == this) widget.controle?._v = null;
     _guarda();
     _habito?.cancel();
     _fatia?.cancel();
