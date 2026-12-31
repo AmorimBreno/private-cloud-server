@@ -10,6 +10,7 @@ import 'package:meu_drive/comum/comum.dart';
 import 'package:meu_drive/comum/icones_pe.dart';
 import 'package:meu_drive/dados/arquivos.dart';
 import 'package:meu_drive/dados/conexao.dart';
+import 'package:meu_drive/dados/conflitos.dart';
 import 'package:meu_drive/dados/envios.dart';
 import 'package:meu_drive/envios/aviso.dart';
 import 'package:meu_drive/envios/painel_envios.dart';
@@ -48,7 +49,8 @@ class Mesa {
   late final loja = LojaArquivos(nucleo, agora: () => hoje);
   late final envios = LojaEnvios(nucleo);
   late final conexao = LojaConexao(nucleo, agora: () => hoje);
-  late final secao = SecaoArquivos(loja, envios: envios, conexao: conexao);
+  late final secao = SecaoArquivos(loja, envios: envios, conexao: conexao, conflitos: conflitos);
+  late final conflitos = LojaConflitos(nucleo, agora: () => hoje);
   final servidor = ValueNotifier(servidorExemplo);
   late final notas = SecaoFalsa('anotacoes', 'Anotações', Icones.nota);
   late final casca = ControleCasca(
@@ -60,7 +62,7 @@ class Mesa {
     ],
     servidor: servidor,
     aviso: AcessoAviso(
-      aviso: AvisoDaConexao(conexao),
+      aviso: AvisoDaConexao(conexao, conflitos),
       rotulo: 'Conexão',
       largura: PainelSemConexao.largura,
       painel: (_) => PainelSemConexao(loja: conexao, servidor: servidor),

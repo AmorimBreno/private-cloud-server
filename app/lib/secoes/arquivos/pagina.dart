@@ -6,6 +6,7 @@ import '../../casca/casca.dart' show Aba;
 import '../../comum/cores.dart';
 import '../../comum/tipo.dart';
 import '../../dados/arquivos.dart';
+import '../../envios/conflito.dart';
 import '../../envios/so_no_servidor.dart';
 import '../../movimento/pecas/pecas.dart';
 import 'area.dart';
@@ -195,6 +196,8 @@ class TelaArquivos extends State<PaginaDaAba> with TickerProviderStateMixin {
   Rect? caixaDe(int i) => _area.currentState?.caixaDe(i);
 
   void visualiza(ItemArquivo i, Rect? de) {
+    final duas = widget.secao.conflitos;
+    if (duas?.de(i.id) case final c?) return abreConflitos(context, duas!, um: c, volta: _foco);
     unawaited(_loja.usou(i));
     _abre(i, de ?? _ondeEsta(i));
   }

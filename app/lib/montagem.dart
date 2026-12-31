@@ -9,6 +9,7 @@ import 'dados/anexos.dart';
 import 'dados/anotacoes.dart';
 import 'dados/arquivos.dart';
 import 'dados/conexao.dart';
+import 'dados/conflitos.dart';
 import 'dados/entretenimento.dart';
 import 'dados/envios.dart';
 import 'dados/pdf_nota.dart';
@@ -73,11 +74,13 @@ class Montagem {
     );
     envios = LojaEnvios(nucleo);
     conexao = LojaConexao(nucleo);
+    conflitos = LojaConflitos(nucleo);
     arquivos = SecaoArquivos(
       LojaArquivos(nucleo, fonte: fonte),
       escolheArquivos: escolheArquivos,
       envios: envios,
       conexao: conexao,
+      conflitos: conflitos,
     );
     entretenimento = SecaoEntretenimento(
       LojaEntretenimento(nucleo),
@@ -110,7 +113,7 @@ class Montagem {
         selo: envios.selo,
       ),
       aviso: AcessoAviso(
-        aviso: AvisoDaConexao(conexao),
+        aviso: AvisoDaConexao(conexao, conflitos),
         rotulo: 'Conexão',
         largura: PainelSemConexao.largura,
         painel: (_) => PainelSemConexao(loja: conexao, servidor: servidor),
@@ -161,6 +164,7 @@ class Montagem {
   final Nucleo nucleo;
   late final LojaEnvios envios;
   late final LojaConexao conexao;
+  late final LojaConflitos conflitos;
   late final SecaoArquivos arquivos;
   late final SecaoAnotacoes anotacoes;
   late final SecaoEntretenimento entretenimento;

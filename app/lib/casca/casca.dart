@@ -237,10 +237,10 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
   }
 
   /// O que o cartão diz na hora do toque decide o painel; aberto, ele não troca.
-  void _tocaServidor() {
+  void _tocaServidor(BuildContext context) {
     if (_painel case final p? when p != _Painel.envios) return _abrePainel(p);
     final a = _c.aviso?.aviso.value;
-    if (a?.aoTocar case final f?) return f();
+    if (a?.aoTocar case final f?) return f(context);
     _abrePainel(a == null ? _Painel.servidor : _Painel.aviso);
   }
 
@@ -390,13 +390,15 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
             ),
             const SizedBox(height: 10),
           ],
-          CartaoServidor(
-            fonte: _c.servidor,
-            aviso: _c.aviso?.aviso,
-            miudo: _miudo,
-            canto: _canto,
-            aberto: (_painel == _Painel.servidor || _painel == _Painel.aviso) && !_painelSaindo,
-            aoTocar: _tocaServidor,
+          Builder(
+            builder: (context) => CartaoServidor(
+              fonte: _c.servidor,
+              aviso: _c.aviso?.aviso,
+              miudo: _miudo,
+              canto: _canto,
+              aberto: (_painel == _Painel.servidor || _painel == _Painel.aviso) && !_painelSaindo,
+              aoTocar: () => _tocaServidor(context),
+            ),
           ),
         ],
       ),

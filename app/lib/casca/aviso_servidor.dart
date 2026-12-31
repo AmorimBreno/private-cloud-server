@@ -16,7 +16,7 @@ class AvisoServidor {
   final bool conectado;
 
   /// No lugar de abrir o painel.
-  final VoidCallback? aoTocar;
+  final ValueChanged<BuildContext>? aoTocar;
 
   @override
   bool operator ==(Object other) =>
