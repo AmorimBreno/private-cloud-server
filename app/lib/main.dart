@@ -5,10 +5,14 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'casca/casca.dart';
 import 'comum/comum.dart';
+import 'dados/ajustes.dart';
 import 'dados/anexos.dart';
+import 'dados/fechamento.dart';
+import 'dados/sistema.dart';
 import 'montagem.dart';
 import 'nucleo/nucleo.dart';
 import 'secoes/calendario/avisos.dart';
@@ -25,8 +29,9 @@ Future<void> main(List<String> args) async {
       .firstOrNull;
 
   final Montagem m;
+  final mostra = args.contains('--mostra');
   try {
-    final nucleo = args.contains('--mostra')
+    final nucleo = mostra
         ? await nucleoDeMostra()
         : await abreNucleo(pasta: opcao('dados'));
     var fonte = Arquivos.servidor;
@@ -37,6 +42,20 @@ Future<void> main(List<String> args) async {
       nucleo,
       fonte: fonte,
       avisos: Platform.isWindows ? AvisosDoWindows() : null,
+      ajustes: mostra
+          ? Ajustes()
+          : await Ajustes.abre(
+              opcao('dados') ?? (await getApplicationSupportDirectory()).path,
+            ),
+      abertura: mostra
+          ? AberturaFalsa(true)
+          : Platform.isWindows
+          ? AberturaComWindows([
+              for (final a in args)
+                if (a.startsWith('--dados=')) a,
+            ])
+          : null,
+      instalador: mostra ? InstaladorDeMostra(args) : InstaladorDoWindows(),
       anexos: await Anexos.abre(opcao('dados')),
       escolheArquivos: () async => [
         ...?(await FilePicker.platform.pickFiles(
@@ -57,11 +76,26 @@ Future<void> main(List<String> args) async {
     return runApp(SemDados(e is ErroNucleo ? e.mensagem : '$e'));
   }
   final janela = await JanelaSistema.abre();
-  await janela.aoFechar(m.fecha);
+  final fim = Fechamento(
+    fila: FilaDeEnvios(m.nucleo),
+    continuaEnviando: () => m.ajustes.continuaEnviando,
+    esconde: janela.esconde,
+    mostra: janela.mostra,
+    grava: m.grava,
+    guarda: m.fecha,
+    encerra: janela.encerra,
+    prepara: m.atualizacao.aoFechar,
+  );
+  janela.aoReabrir(() => unawaited(fim.abre()));
+  await janela.aoFechar(() => unawaited(fim.fecha()));
+  m.central?.aoPedirJanela = () => unawaited(fim.abre());
+  m.atualizacao.encerra = fim.encerraCom;
+  if (!mostra) m.atualizacao.vigia();
   runApp(
     MeuDrive(
       controle: m.controle,
       janela: janela,
+      ajustes: m.ajustes,
       porCima: (casca) => DropTarget(
         enable: true,
         onDragEntered: (d) => _soArquivos(m, () => m.arquivos.sobrevoa(d.globalPosition)),
@@ -91,16 +125,30 @@ class MeuDrive extends StatelessWidget {
     super.key,
     required this.controle,
     required this.janela,
+    this.ajustes,
     this.porCima,
   });
   final ControleCasca controle;
   final Janela janela;
+
+  /// Escolhe os efeitos. Sem eles valem os completos.
+  final Ajustes? ajustes;
   final Widget Function(Widget casca)? porCima;
 
   @override
   Widget build(BuildContext context) {
     final casca = Casca(controle: controle, janela: janela);
-    return _Raiz(porCima?.call(casca) ?? casca);
+    final tudo = porCima?.call(casca) ?? casca;
+    final a = ajustes;
+    return _Raiz(
+      a == null
+          ? tudo
+          : ListenableBuilder(
+              listenable: a,
+              builder: (_, filho) => Efeitos(leves: a.leves, child: filho!),
+              child: tudo,
+            ),
+    );
   }
 }
 

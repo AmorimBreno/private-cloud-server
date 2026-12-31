@@ -95,8 +95,14 @@ class ControleCasca extends ChangeNotifier {
     this.extras = const [],
     this.envios,
     int paginasVivas = 4,
+    String? inicial,
   }) : assert(secoes.isNotEmpty) {
-    abas.add(_aba = Aba._(_proxima++, secoes.first));
+    abas.add(
+      _aba = Aba._(
+        _proxima++,
+        secoes.firstWhere((s) => s.id == inicial, orElse: () => secoes.first),
+      ),
+    );
     paginas = ControlePaginas(chave(secao), limite: paginasVivas, frente: _naFrente);
     for (final s in todas) {
       s.moldura = this;
