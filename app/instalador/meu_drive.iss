@@ -38,3 +38,11 @@ Name: "{autodesktop}\Meu Drive"; Filename: "{app}\meu_drive.exe"
 
 [Run]
 Filename: "{app}\meu_drive.exe"; Description: "Abrir o Meu Drive"; Flags: nowait postinstall skipifsilent
+; A atualizacao pedida dentro do app roda com /SILENT /REABRE=1.
+Filename: "{app}\meu_drive.exe"; Flags: nowait; Check: Reabre
+
+[Code]
+function Reabre: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:REABRE|0}') = '1');
+end;
