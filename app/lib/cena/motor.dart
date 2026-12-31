@@ -447,17 +447,20 @@ class MotorEstante {
     );
   }
 
-  /// Faz já a arte de tudo o que está à vista, para a primeira aparição não
-  /// mostrar capa sem título.
-  void aquece({double ms = 60}) {
+  /// Um pedaço do trabalho de deixar pronto tudo o que está à vista (um enfeite
+  /// e algumas capas). `true` enquanto falta; chamar de novo.
+  bool aquece({double ms = 6}) {
     final p = pintor;
-    if (p == null) return;
-    for (var i = 0; i < 2; i++) {
-      final r = ui.PictureRecorder();
-      pinta(ui.Canvas(r));
-      r.endRecording().dispose();
-      p.capas.faz(ms: ms);
-    }
+    if (p == null) return false;
+    geral.posa();
+    p.estreias = 1;
+    final r = ui.PictureRecorder();
+    pinta(ui.Canvas(r));
+    r.endRecording().dispose();
+    final falta = p.estreias! < 0 || p.capas.faltam > 0;
+    p.estreias = null;
+    p.capas.faz(ms: ms);
+    return falta;
   }
 
   void solta() {

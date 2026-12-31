@@ -186,6 +186,10 @@ class RenderMovido extends RenderProxyBox {
 
   Matrix4? get _matriz => transforma?.call(size);
 
+  /// Com opacidade vira camada; os de cima precisam saber para mover junto.
+  @override
+  bool get alwaysNeedsCompositing => child != null && opacidade != null;
+
   @override
   void paint(PaintingContext context, Offset offset) {
     if (child == null) return;

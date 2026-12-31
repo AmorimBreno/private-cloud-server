@@ -23,6 +23,8 @@ dependencies:
   path_provider: ^2.1.5
   nucleo:
     path: rust_builder
+  desktop_drop: ^0.8.4
+  file_picker: ^10.3.10
 
 dev_dependencies:
   flutter_test:

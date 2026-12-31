@@ -113,10 +113,16 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   Conexao dco_decode_conexao(dynamic raw);
 
   @protected
+  Conflito dco_decode_conflito(dynamic raw);
+
+  @protected
   Documento dco_decode_documento(dynamic raw);
 
   @protected
   Erro dco_decode_erro(dynamic raw);
+
+  @protected
+  EscolhaConflito dco_decode_escolha_conflito(dynamic raw);
 
   @protected
   Espaco dco_decode_espaco(dynamic raw);
@@ -149,6 +155,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<Conflito> dco_decode_list_conflito(dynamic raw);
+
+  @protected
   List<Documento> dco_decode_list_documento(dynamic raw);
 
   @protected
@@ -164,16 +173,25 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   List<MudancaDocumento> dco_decode_list_mudanca_documento(dynamic raw);
 
   @protected
+  List<MudancaPendente> dco_decode_list_mudanca_pendente(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
   List<TipoItem> dco_decode_list_tipo_item(dynamic raw);
 
   @protected
+  List<Transferencia> dco_decode_list_transferencia(dynamic raw);
+
+  @protected
   Miniatura dco_decode_miniatura(dynamic raw);
 
   @protected
   MudancaDocumento dco_decode_mudanca_documento(dynamic raw);
+
+  @protected
+  MudancaPendente dco_decode_mudanca_pendente(dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
@@ -246,6 +264,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  UsoCache dco_decode_uso_cache(dynamic raw);
 
   @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
@@ -343,10 +364,16 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   Conexao sse_decode_conexao(SseDeserializer deserializer);
 
   @protected
+  Conflito sse_decode_conflito(SseDeserializer deserializer);
+
+  @protected
   Documento sse_decode_documento(SseDeserializer deserializer);
 
   @protected
   Erro sse_decode_erro(SseDeserializer deserializer);
+
+  @protected
+  EscolhaConflito sse_decode_escolha_conflito(SseDeserializer deserializer);
 
   @protected
   Espaco sse_decode_espaco(SseDeserializer deserializer);
@@ -381,6 +408,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<Conflito> sse_decode_list_conflito(SseDeserializer deserializer);
+
+  @protected
   List<Documento> sse_decode_list_documento(SseDeserializer deserializer);
 
   @protected
@@ -398,16 +428,29 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   );
 
   @protected
+  List<MudancaPendente> sse_decode_list_mudanca_pendente(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
   List<TipoItem> sse_decode_list_tipo_item(SseDeserializer deserializer);
 
   @protected
+  List<Transferencia> sse_decode_list_transferencia(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Miniatura sse_decode_miniatura(SseDeserializer deserializer);
 
   @protected
   MudancaDocumento sse_decode_mudanca_documento(SseDeserializer deserializer);
+
+  @protected
+  MudancaPendente sse_decode_mudanca_pendente(SseDeserializer deserializer);
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
@@ -492,6 +535,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
+  UsoCache sse_decode_uso_cache(SseDeserializer deserializer);
 
   @protected
   void sse_encode_AnyhowException(
@@ -617,10 +663,19 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   void sse_encode_conexao(Conexao self, SseSerializer serializer);
 
   @protected
+  void sse_encode_conflito(Conflito self, SseSerializer serializer);
+
+  @protected
   void sse_encode_documento(Documento self, SseSerializer serializer);
 
   @protected
   void sse_encode_erro(Erro self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_escolha_conflito(
+    EscolhaConflito self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_espaco(Espaco self, SseSerializer serializer);
@@ -659,6 +714,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_conflito(List<Conflito> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_documento(
     List<Documento> self,
     SseSerializer serializer,
@@ -683,6 +741,12 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   );
 
   @protected
+  void sse_encode_list_mudanca_pendente(
+    List<MudancaPendente> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
@@ -692,11 +756,23 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   void sse_encode_list_tipo_item(List<TipoItem> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_transferencia(
+    List<Transferencia> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_miniatura(Miniatura self, SseSerializer serializer);
 
   @protected
   void sse_encode_mudanca_documento(
     MudancaDocumento self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mudanca_pendente(
+    MudancaPendente self,
     SseSerializer serializer,
   );
 
@@ -807,6 +883,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_uso_cache(UsoCache self, SseSerializer serializer);
 }
 
 // Section: wire_class

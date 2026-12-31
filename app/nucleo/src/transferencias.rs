@@ -739,6 +739,7 @@ impl Nucleo {
                         Ok(v) if v["blake3_hash"] == hash.as_str() => return self.fecha_envio(l, hash, v).await,
                         // Sem hash, o servidor ainda está processando: vale a versão.
                         Ok(v) if l.base_hash.is_some() && if v["blake3_hash"].is_string() { v["blake3_hash"].as_str() != l.base_hash.as_deref() } else { v["version"].as_i64() != versao } => {
+                            l.hash = Some(hash);
                             return self.divide(l, v).await;
                         }
                         Ok(_) => {}

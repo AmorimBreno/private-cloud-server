@@ -242,7 +242,7 @@ class _Andamento extends StatelessWidget {
       children: [
         titulo,
         const SizedBox(height: 4),
-        TrocaMacia(chave: fim, ms: 200, alinha: Alignment.centerLeft, child: linha),
+        TrocaMacia(chave: fim, ms: 200, cheia: true, alinha: Alignment.centerLeft, child: linha),
         const SizedBox(height: 6),
         BarraTe(o.pct, mistura(const Color(0xffffffff), corDe(o.cor), .58), fim ? 260 : 320),
       ],
@@ -467,7 +467,7 @@ class CartaoObraState extends State<CartaoObra> with SingleTickerProviderStateMi
             maxLines: 1,
             overflow: TextOverflow.clip,
             softWrap: false,
-            style: figtree(13, peso: 500, altura: 1.45, cor: Cores.apagado, numerosIguais: true),
+            style: figtree(13, peso: 500, altura: 1.36, cor: Cores.apagado, numerosIguais: true),
           ),
         ],
       ),

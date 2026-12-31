@@ -1,5 +1,4 @@
 import 'package:flutter/widgets.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meu_drive/dados/entretenimento.dart';
 import 'package:meu_drive/secoes/entretenimento/assistir/assistir.dart';

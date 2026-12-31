@@ -45,6 +45,8 @@ class _EntregaState extends State<Entrega> with TickerProviderStateMixin {
   }
 
   Future<void> _prepara() async {
+    // entrar na coleção redesenha a página: só depois deste quadro
+    await WidgetsBinding.instance.endOfFrame;
     try {
       _alvo = await widget.prepara();
     } finally {

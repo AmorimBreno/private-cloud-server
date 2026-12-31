@@ -157,4 +157,83 @@ impl Ponte {
     pub fn cancela_miniatura(&self, n: u32) {
         self.0.minis.cancela(n as u64);
     }
+
+    pub async fn envia(&self, caminho: String, pasta: String, nome: Option<String>) -> Res<ItemArquivo> {
+        let n = self.0.clone();
+        faz(async move { n.envia(caminho, pasta, nome).await }).await
+    }
+    pub async fn baixa(&self, item: String, destino: Option<String>) -> Res<Transferencia> {
+        let n = self.0.clone();
+        faz(async move { n.baixa(item, destino).await }).await
+    }
+    pub async fn transferencias(&self) -> Res<Vec<Transferencia>> {
+        let n = self.0.clone();
+        faz(async move { n.transferencias().await }).await
+    }
+    pub async fn pausa(&self, id: String) -> Res<()> {
+        let n = self.0.clone();
+        faz(async move { n.pausa(id).await }).await
+    }
+    pub async fn retoma(&self, id: String) -> Res<()> {
+        let n = self.0.clone();
+        faz(async move { n.retoma(id).await }).await
+    }
+    pub async fn cancela(&self, id: String) -> Res<()> {
+        let n = self.0.clone();
+        faz(async move { n.cancela(id).await }).await
+    }
+
+    pub async fn uso_cache(&self) -> Res<UsoCache> {
+        let n = self.0.clone();
+        faz(async move { n.uso_cache().await }).await
+    }
+    pub async fn define_limite(&self, arquivos: Option<i64>, miniaturas: Option<i64>) -> Res<()> {
+        let n = self.0.clone();
+        faz(async move { n.define_limite(arquivos, miniaturas).await }).await
+    }
+    pub async fn fixa(&self, item: String, fixado: bool) -> Res<()> {
+        let n = self.0.clone();
+        faz(async move { n.fixa(item, fixado).await }).await
+    }
+    pub async fn limpa_cache(&self) -> Res<()> {
+        let n = self.0.clone();
+        faz(async move { n.limpa_cache().await }).await
+    }
+
+    #[frb(sync)]
+    pub fn estado(&self) -> EstadoSincronia {
+        self.0.estado()
+    }
+    pub async fn tenta(&self) -> Res<()> {
+        let n = self.0.clone();
+        faz(async move { n.tenta().await }).await
+    }
+    pub async fn liga_rede(&self, ligada: bool) {
+        self.0.liga_rede(ligada);
+    }
+    pub async fn pendentes(&self) -> Res<Vec<MudancaPendente>> {
+        let n = self.0.clone();
+        faz(async move { n.pendentes().await }).await
+    }
+    pub async fn conflitos(&self) -> Res<Vec<Conflito>> {
+        let n = self.0.clone();
+        faz(async move { n.conflitos().await }).await
+    }
+    pub async fn resolve(&self, conflito: String, escolha: EscolhaConflito) -> Res<()> {
+        let n = self.0.clone();
+        faz(async move { n.resolve(conflito, escolha).await }).await
+    }
+
+    #[frb(sync)]
+    pub fn sessao(&self) -> Option<Sessao> {
+        self.0.sessao()
+    }
+    pub async fn entra(&self, nova: bool, servidor: String, usuario: String, senha: String, aparelho: String) -> Res<Sessao> {
+        let n = self.0.clone();
+        faz(async move { n.entra(nova, servidor, usuario, senha, aparelho).await }).await
+    }
+    pub async fn sai(&self) -> Res<()> {
+        let n = self.0.clone();
+        faz(async move { n.sai().await }).await
+    }
 }

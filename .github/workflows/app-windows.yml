@@ -34,10 +34,16 @@ jobs:
         with:
           workspaces: app/nucleo
       - run: flutter pub get
-      - run: flutter build windows --release
+      - name: Compilar com os dados de mostra
+        run: flutter build windows --release --dart-define=EXEMPLOS=true
+      - name: Abrir com os dados de mostra e fotografar
+        shell: pwsh
+        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Saida build/prova/mostra -Cliques 'entretenimento,90,199','volta,90,129'
+      - name: Compilar o app
+        run: flutter build windows --release
       - name: Abrir o app e fotografar
         shell: pwsh
-        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Saida build/prova
+        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Saida build/prova/real -Cliques 'entretenimento,90,199','volta,90,129'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

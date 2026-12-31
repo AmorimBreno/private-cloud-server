@@ -72,7 +72,7 @@ class PonteNucleo
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1569257656;
+  int get rustContentHash => 1185322622;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -106,6 +106,12 @@ abstract class PonteNucleoApi extends BaseApi {
     required String id,
   });
 
+  Future<Transferencia> crateApiPonteBaixa({
+    required Ponte that,
+    required String item,
+    String? destino,
+  });
+
   Future<List<ItemArquivo>> crateApiPonteBuscaArquivos({
     required Ponte that,
     required String fonte,
@@ -121,7 +127,11 @@ abstract class PonteNucleoApi extends BaseApi {
     required int limite,
   });
 
+  Future<void> crateApiPonteCancela({required Ponte that, required String id});
+
   void crateApiPonteCancelaMiniatura({required Ponte that, required int n});
+
+  Future<List<Conflito>> crateApiPonteConflitos({required Ponte that});
 
   Future<ResultadoItens> crateApiPonteCopiaItens({
     required Ponte that,
@@ -138,6 +148,12 @@ abstract class PonteNucleoApi extends BaseApi {
     String? estilo,
   });
 
+  Future<void> crateApiPonteDefineLimite({
+    required Ponte that,
+    PlatformInt64? arquivos,
+    PlatformInt64? miniaturas,
+  });
+
   Future<Documento?> crateApiPonteDocumento({
     required Ponte that,
     required String colecao,
@@ -149,6 +165,22 @@ abstract class PonteNucleoApi extends BaseApi {
     required String colecao,
     required int limite,
     String? depoisDe,
+  });
+
+  Future<Sessao> crateApiPonteEntra({
+    required Ponte that,
+    required bool nova,
+    required String servidor,
+    required String usuario,
+    required String senha,
+    required String aparelho,
+  });
+
+  Future<ItemArquivo> crateApiPonteEnvia({
+    required Ponte that,
+    required String caminho,
+    required String pasta,
+    String? nome,
   });
 
   Stream<AvisoPonte> crateApiPonteEscuta({required Ponte that});
@@ -163,7 +195,15 @@ abstract class PonteNucleoApi extends BaseApi {
     required String fonte,
   });
 
+  EstadoSincronia crateApiPonteEstado({required Ponte that});
+
   Future<void> crateApiPonteFecha({required Ponte that});
+
+  Future<void> crateApiPonteFixa({
+    required Ponte that,
+    required String item,
+    required bool fixado,
+  });
 
   Future<List<Fonte>> crateApiPonteFontes({required Ponte that});
 
@@ -179,6 +219,13 @@ abstract class PonteNucleoApi extends BaseApi {
     required String fonte,
     required String id,
   });
+
+  Future<void> crateApiPonteLigaRede({
+    required Ponte that,
+    required bool ligada,
+  });
+
+  Future<void> crateApiPonteLimpaCache({required Ponte that});
 
   Future<PaginaArquivos> crateApiPonteLista({
     required Ponte that,
@@ -224,6 +271,10 @@ abstract class PonteNucleoApi extends BaseApi {
     required List<String> ids,
   });
 
+  Future<void> crateApiPontePausa({required Ponte that, required String id});
+
+  Future<List<MudancaPendente>> crateApiPontePendentes({required Ponte that});
+
   Future<ItemArquivo> crateApiPonteRenomeia({
     required Ponte that,
     required String fonte,
@@ -237,11 +288,31 @@ abstract class PonteNucleoApi extends BaseApi {
     required String pasta,
   });
 
+  Future<void> crateApiPonteResolve({
+    required Ponte that,
+    required String conflito,
+    required EscolhaConflito escolha,
+  });
+
+  Future<void> crateApiPonteRetoma({required Ponte that, required String id});
+
+  Future<void> crateApiPonteSai({required Ponte that});
+
+  Sessao? crateApiPonteSessao({required Ponte that});
+
+  Future<void> crateApiPonteTenta({required Ponte that});
+
+  Future<List<Transferencia>> crateApiPonteTransferencias({
+    required Ponte that,
+  });
+
   Future<List<ItemArquivo>> crateApiPonteTrilha({
     required Ponte that,
     required String fonte,
     required String id,
   });
+
+  Future<UsoCache> crateApiPonteUsoCache({required Ponte that});
 
   Future<AvisoPonte> crateApiTiposAvisoPonteDefault();
 
@@ -419,6 +490,45 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
       );
 
   @override
+  Future<Transferencia> crateApiPonteBaixa({
+    required Ponte that,
+    required String item,
+    String? destino,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          sse_encode_String(item, serializer);
+          sse_encode_opt_String(destino, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 5,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_transferencia,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteBaixaConstMeta,
+        argValues: [that, item, destino],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteBaixaConstMeta => const TaskConstMeta(
+    debugName: "Ponte_baixa",
+    argNames: ["that", "item", "destino"],
+  );
+
+  @override
   Future<List<ItemArquivo>> crateApiPonteBuscaArquivos({
     required Ponte that,
     required String fonte,
@@ -441,7 +551,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 6,
             port: port_,
           );
         },
@@ -482,7 +592,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 7,
             port: port_,
           );
         },
@@ -504,6 +614,38 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
       );
 
   @override
+  Future<void> crateApiPonteCancela({required Ponte that, required String id}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 8,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteCancelaConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteCancelaConstMeta =>
+      const TaskConstMeta(debugName: "Ponte_cancela", argNames: ["that", "id"]);
+
+  @override
   void crateApiPonteCancelaMiniatura({required Ponte that, required int n}) {
     return handler.executeSync(
       SyncTask(
@@ -514,7 +656,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
             serializer,
           );
           sse_encode_u_32(n, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -532,6 +674,37 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
         debugName: "Ponte_cancela_miniatura",
         argNames: ["that", "n"],
       );
+
+  @override
+  Future<List<Conflito>> crateApiPonteConflitos({required Ponte that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_conflito,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteConflitosConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteConflitosConstMeta =>
+      const TaskConstMeta(debugName: "Ponte_conflitos", argNames: ["that"]);
 
   @override
   Future<ResultadoItens> crateApiPonteCopiaItens({
@@ -554,7 +727,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 11,
             port: port_,
           );
         },
@@ -597,7 +770,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 12,
             port: port_,
           );
         },
@@ -615,6 +788,45 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   TaskConstMeta get kCrateApiPonteCriaPastaConstMeta => const TaskConstMeta(
     debugName: "Ponte_cria_pasta",
     argNames: ["that", "fonte", "pai", "nome", "estilo"],
+  );
+
+  @override
+  Future<void> crateApiPonteDefineLimite({
+    required Ponte that,
+    PlatformInt64? arquivos,
+    PlatformInt64? miniaturas,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          sse_encode_opt_box_autoadd_i_64(arquivos, serializer);
+          sse_encode_opt_box_autoadd_i_64(miniaturas, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteDefineLimiteConstMeta,
+        argValues: [that, arquivos, miniaturas],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteDefineLimiteConstMeta => const TaskConstMeta(
+    debugName: "Ponte_define_limite",
+    argNames: ["that", "arquivos", "miniaturas"],
   );
 
   @override
@@ -636,7 +848,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 14,
             port: port_,
           );
         },
@@ -677,7 +889,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 15,
             port: port_,
           );
         },
@@ -698,6 +910,92 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   );
 
   @override
+  Future<Sessao> crateApiPonteEntra({
+    required Ponte that,
+    required bool nova,
+    required String servidor,
+    required String usuario,
+    required String senha,
+    required String aparelho,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          sse_encode_bool(nova, serializer);
+          sse_encode_String(servidor, serializer);
+          sse_encode_String(usuario, serializer);
+          sse_encode_String(senha, serializer);
+          sse_encode_String(aparelho, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 16,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sessao,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteEntraConstMeta,
+        argValues: [that, nova, servidor, usuario, senha, aparelho],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteEntraConstMeta => const TaskConstMeta(
+    debugName: "Ponte_entra",
+    argNames: ["that", "nova", "servidor", "usuario", "senha", "aparelho"],
+  );
+
+  @override
+  Future<ItemArquivo> crateApiPonteEnvia({
+    required Ponte that,
+    required String caminho,
+    required String pasta,
+    String? nome,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          sse_encode_String(caminho, serializer);
+          sse_encode_String(pasta, serializer);
+          sse_encode_opt_String(nome, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 17,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_item_arquivo,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteEnviaConstMeta,
+        argValues: [that, caminho, pasta, nome],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteEnviaConstMeta => const TaskConstMeta(
+    debugName: "Ponte_envia",
+    argNames: ["that", "caminho", "pasta", "nome"],
+  );
+
+  @override
   Stream<AvisoPonte> crateApiPonteEscuta({required Ponte that}) {
     final sink = RustStreamSink<AvisoPonte>();
     unawaited(
@@ -713,7 +1011,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 12,
+              funcId: 18,
               port: port_,
             );
           },
@@ -752,7 +1050,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 19,
             port: port_,
           );
         },
@@ -789,7 +1087,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 20,
             port: port_,
           );
         },
@@ -810,6 +1108,32 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   );
 
   @override
+  EstadoSincronia crateApiPonteEstado({required Ponte that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_estado_sincronia,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiPonteEstadoConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteEstadoConstMeta =>
+      const TaskConstMeta(debugName: "Ponte_estado", argNames: ["that"]);
+
+  @override
   Future<void> crateApiPonteFecha({required Ponte that}) {
     return handler.executeNormal(
       NormalTask(
@@ -822,7 +1146,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 22,
             port: port_,
           );
         },
@@ -841,6 +1165,45 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
       const TaskConstMeta(debugName: "Ponte_fecha", argNames: ["that"]);
 
   @override
+  Future<void> crateApiPonteFixa({
+    required Ponte that,
+    required String item,
+    required bool fixado,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          sse_encode_String(item, serializer);
+          sse_encode_bool(fixado, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 23,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteFixaConstMeta,
+        argValues: [that, item, fixado],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteFixaConstMeta => const TaskConstMeta(
+    debugName: "Ponte_fixa",
+    argNames: ["that", "item", "fixado"],
+  );
+
+  @override
   Future<List<Fonte>> crateApiPonteFontes({required Ponte that}) {
     return handler.executeNormal(
       NormalTask(
@@ -853,7 +1216,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 24,
             port: port_,
           );
         },
@@ -892,7 +1255,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 25,
             port: port_,
           );
         },
@@ -932,7 +1295,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 26,
             port: port_,
           );
         },
@@ -951,6 +1314,74 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
     debugName: "Ponte_item",
     argNames: ["that", "fonte", "id"],
   );
+
+  @override
+  Future<void> crateApiPonteLigaRede({
+    required Ponte that,
+    required bool ligada,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          sse_encode_bool(ligada, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 27,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiPonteLigaRedeConstMeta,
+        argValues: [that, ligada],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteLigaRedeConstMeta => const TaskConstMeta(
+    debugName: "Ponte_liga_rede",
+    argNames: ["that", "ligada"],
+  );
+
+  @override
+  Future<void> crateApiPonteLimpaCache({required Ponte that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 28,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteLimpaCacheConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteLimpaCacheConstMeta =>
+      const TaskConstMeta(debugName: "Ponte_limpa_cache", argNames: ["that"]);
 
   @override
   Future<PaginaArquivos> crateApiPonteLista({
@@ -979,7 +1410,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1016,7 +1447,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1062,7 +1493,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1103,7 +1534,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1144,7 +1575,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1183,7 +1614,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1202,6 +1633,69 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
     debugName: "Ponte_para_lixeira",
     argNames: ["that", "fonte", "ids"],
   );
+
+  @override
+  Future<void> crateApiPontePausa({required Ponte that, required String id}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 35,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPontePausaConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPontePausaConstMeta =>
+      const TaskConstMeta(debugName: "Ponte_pausa", argNames: ["that", "id"]);
+
+  @override
+  Future<List<MudancaPendente>> crateApiPontePendentes({required Ponte that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 36,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_mudanca_pendente,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPontePendentesConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPontePendentesConstMeta =>
+      const TaskConstMeta(debugName: "Ponte_pendentes", argNames: ["that"]);
 
   @override
   Future<ItemArquivo> crateApiPonteRenomeia({
@@ -1224,7 +1718,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1263,7 +1757,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1284,6 +1778,201 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   );
 
   @override
+  Future<void> crateApiPonteResolve({
+    required Ponte that,
+    required String conflito,
+    required EscolhaConflito escolha,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          sse_encode_String(conflito, serializer);
+          sse_encode_escolha_conflito(escolha, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 39,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteResolveConstMeta,
+        argValues: [that, conflito, escolha],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteResolveConstMeta => const TaskConstMeta(
+    debugName: "Ponte_resolve",
+    argNames: ["that", "conflito", "escolha"],
+  );
+
+  @override
+  Future<void> crateApiPonteRetoma({required Ponte that, required String id}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 40,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteRetomaConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteRetomaConstMeta =>
+      const TaskConstMeta(debugName: "Ponte_retoma", argNames: ["that", "id"]);
+
+  @override
+  Future<void> crateApiPonteSai({required Ponte that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 41,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteSaiConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteSaiConstMeta =>
+      const TaskConstMeta(debugName: "Ponte_sai", argNames: ["that"]);
+
+  @override
+  Sessao? crateApiPonteSessao({required Ponte that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 42)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_sessao,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiPonteSessaoConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteSessaoConstMeta =>
+      const TaskConstMeta(debugName: "Ponte_sessao", argNames: ["that"]);
+
+  @override
+  Future<void> crateApiPonteTenta({required Ponte that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 43,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteTentaConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteTentaConstMeta =>
+      const TaskConstMeta(debugName: "Ponte_tenta", argNames: ["that"]);
+
+  @override
+  Future<List<Transferencia>> crateApiPonteTransferencias({
+    required Ponte that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 44,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_transferencia,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteTransferenciasConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteTransferenciasConstMeta =>
+      const TaskConstMeta(
+        debugName: "Ponte_transferencias",
+        argNames: ["that"],
+      );
+
+  @override
   Future<List<ItemArquivo>> crateApiPonteTrilha({
     required Ponte that,
     required String fonte,
@@ -1302,7 +1991,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 45,
             port: port_,
           );
         },
@@ -1323,6 +2012,37 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   );
 
   @override
+  Future<UsoCache> crateApiPonteUsoCache({required Ponte that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 46,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_uso_cache,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteUsoCacheConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteUsoCacheConstMeta =>
+      const TaskConstMeta(debugName: "Ponte_uso_cache", argNames: ["that"]);
+
+  @override
   Future<AvisoPonte> crateApiTiposAvisoPonteDefault() {
     return handler.executeNormal(
       NormalTask(
@@ -1331,7 +2051,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 47,
             port: port_,
           );
         },
@@ -1358,7 +2078,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 48,
             port: port_,
           );
         },
@@ -1385,7 +2105,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 49,
             port: port_,
           );
         },
@@ -1412,7 +2132,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 50,
             port: port_,
           );
         },
@@ -1631,6 +2351,24 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  Conflito dco_decode_conflito(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return Conflito(
+      id: dco_decode_String(arr[0]),
+      colecao: dco_decode_String(arr[1]),
+      alvo: dco_decode_String(arr[2]),
+      nome: dco_decode_String(arr[3]),
+      minha: dco_decode_String(arr[4]),
+      doServidor: dco_decode_String(arr[5]),
+      em: dco_decode_i_64(arr[6]),
+      copia: dco_decode_opt_String(arr[7]),
+    );
+  }
+
+  @protected
   Documento dco_decode_documento(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1657,6 +2395,12 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
       codigo: dco_decode_codigo_erro(arr[0]),
       mensagem: dco_decode_String(arr[1]),
     );
+  }
+
+  @protected
+  EscolhaConflito dco_decode_escolha_conflito(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return EscolhaConflito.values[raw as int];
   }
 
   @protected
@@ -1770,6 +2514,12 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  List<Conflito> dco_decode_list_conflito(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_conflito).toList();
+  }
+
+  @protected
   List<Documento> dco_decode_list_documento(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_documento).toList();
@@ -1800,6 +2550,12 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  List<MudancaPendente> dco_decode_list_mudanca_pendente(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_mudanca_pendente).toList();
+  }
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
@@ -1809,6 +2565,12 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   List<TipoItem> dco_decode_list_tipo_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_tipo_item).toList();
+  }
+
+  @protected
+  List<Transferencia> dco_decode_list_transferencia(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_transferencia).toList();
   }
 
   @protected
@@ -1834,6 +2596,21 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
       colecao: dco_decode_String(arr[0]),
       id: dco_decode_String(arr[1]),
       corpo: dco_decode_opt_String(arr[2]),
+    );
+  }
+
+  @protected
+  MudancaPendente dco_decode_mudanca_pendente(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return MudancaPendente(
+      id: dco_decode_String(arr[0]),
+      descricao: dco_decode_String(arr[1]),
+      em: dco_decode_i_64(arr[2]),
+      tentativas: dco_decode_i_32(arr[3]),
+      erro: dco_decode_opt_String(arr[4]),
     );
   }
 
@@ -2019,6 +2796,21 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   BigInt dco_decode_usize(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dcoDecodeU64(raw);
+  }
+
+  @protected
+  UsoCache dco_decode_uso_cache(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return UsoCache(
+      arquivos: dco_decode_i_64(arr[0]),
+      fixados: dco_decode_i_64(arr[1]),
+      limite: dco_decode_i_64(arr[2]),
+      miniaturas: dco_decode_i_64(arr[3]),
+      limiteMiniaturas: dco_decode_i_64(arr[4]),
+    );
   }
 
   @protected
@@ -2236,6 +3028,29 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  Conflito sse_decode_conflito(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_colecao = sse_decode_String(deserializer);
+    var var_alvo = sse_decode_String(deserializer);
+    var var_nome = sse_decode_String(deserializer);
+    var var_minha = sse_decode_String(deserializer);
+    var var_doServidor = sse_decode_String(deserializer);
+    var var_em = sse_decode_i_64(deserializer);
+    var var_copia = sse_decode_opt_String(deserializer);
+    return Conflito(
+      id: var_id,
+      colecao: var_colecao,
+      alvo: var_alvo,
+      nome: var_nome,
+      minha: var_minha,
+      doServidor: var_doServidor,
+      em: var_em,
+      copia: var_copia,
+    );
+  }
+
+  @protected
   Documento sse_decode_documento(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_colecao = sse_decode_String(deserializer);
@@ -2262,6 +3077,13 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
     var var_codigo = sse_decode_codigo_erro(deserializer);
     var var_mensagem = sse_decode_String(deserializer);
     return Erro(codigo: var_codigo, mensagem: var_mensagem);
+  }
+
+  @protected
+  EscolhaConflito sse_decode_escolha_conflito(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return EscolhaConflito.values[inner];
   }
 
   @protected
@@ -2399,6 +3221,18 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  List<Conflito> sse_decode_list_conflito(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Conflito>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_conflito(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<Documento> sse_decode_list_documento(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -2461,6 +3295,20 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  List<MudancaPendente> sse_decode_list_mudanca_pendente(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <MudancaPendente>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_mudanca_pendente(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
@@ -2475,6 +3323,20 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
     var ans_ = <TipoItem>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_tipo_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<Transferencia> sse_decode_list_transferencia(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Transferencia>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_transferencia(deserializer));
     }
     return ans_;
   }
@@ -2499,6 +3361,23 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
     var var_id = sse_decode_String(deserializer);
     var var_corpo = sse_decode_opt_String(deserializer);
     return MudancaDocumento(colecao: var_colecao, id: var_id, corpo: var_corpo);
+  }
+
+  @protected
+  MudancaPendente sse_decode_mudanca_pendente(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_descricao = sse_decode_String(deserializer);
+    var var_em = sse_decode_i_64(deserializer);
+    var var_tentativas = sse_decode_i_32(deserializer);
+    var var_erro = sse_decode_opt_String(deserializer);
+    return MudancaPendente(
+      id: var_id,
+      descricao: var_descricao,
+      em: var_em,
+      tentativas: var_tentativas,
+      erro: var_erro,
+    );
   }
 
   @protected
@@ -2766,6 +3645,23 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  UsoCache sse_decode_uso_cache(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_arquivos = sse_decode_i_64(deserializer);
+    var var_fixados = sse_decode_i_64(deserializer);
+    var var_limite = sse_decode_i_64(deserializer);
+    var var_miniaturas = sse_decode_i_64(deserializer);
+    var var_limiteMiniaturas = sse_decode_i_64(deserializer);
+    return UsoCache(
+      arquivos: var_arquivos,
+      fixados: var_fixados,
+      limite: var_limite,
+      miniaturas: var_miniaturas,
+      limiteMiniaturas: var_limiteMiniaturas,
+    );
+  }
+
+  @protected
   void sse_encode_AnyhowException(
     AnyhowException self,
     SseSerializer serializer,
@@ -2991,6 +3887,19 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  void sse_encode_conflito(Conflito self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.colecao, serializer);
+    sse_encode_String(self.alvo, serializer);
+    sse_encode_String(self.nome, serializer);
+    sse_encode_String(self.minha, serializer);
+    sse_encode_String(self.doServidor, serializer);
+    sse_encode_i_64(self.em, serializer);
+    sse_encode_opt_String(self.copia, serializer);
+  }
+
+  @protected
   void sse_encode_documento(Documento self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.colecao, serializer);
@@ -3007,6 +3916,15 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_codigo_erro(self.codigo, serializer);
     sse_encode_String(self.mensagem, serializer);
+  }
+
+  @protected
+  void sse_encode_escolha_conflito(
+    EscolhaConflito self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -3107,6 +4025,15 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  void sse_encode_list_conflito(List<Conflito> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_conflito(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_documento(
     List<Documento> self,
     SseSerializer serializer,
@@ -3161,6 +4088,18 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  void sse_encode_list_mudanca_pendente(
+    List<MudancaPendente> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_mudanca_pendente(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
@@ -3183,6 +4122,18 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  void sse_encode_list_transferencia(
+    List<Transferencia> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_transferencia(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_miniatura(Miniatura self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_prim_u_8_strict(self.bytes, serializer);
@@ -3199,6 +4150,19 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
     sse_encode_String(self.colecao, serializer);
     sse_encode_String(self.id, serializer);
     sse_encode_opt_String(self.corpo, serializer);
+  }
+
+  @protected
+  void sse_encode_mudanca_pendente(
+    MudancaPendente self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.descricao, serializer);
+    sse_encode_i_64(self.em, serializer);
+    sse_encode_i_32(self.tentativas, serializer);
+    sse_encode_opt_String(self.erro, serializer);
   }
 
   @protected
@@ -3442,6 +4406,16 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putBigUint64(self);
   }
+
+  @protected
+  void sse_encode_uso_cache(UsoCache self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.arquivos, serializer);
+    sse_encode_i_64(self.fixados, serializer);
+    sse_encode_i_64(self.limite, serializer);
+    sse_encode_i_64(self.miniaturas, serializer);
+    sse_encode_i_64(self.limiteMiniaturas, serializer);
+  }
 }
 
 @sealed
@@ -3492,6 +4466,13 @@ class PonteImpl extends RustOpaque implements Ponte {
         id: id,
       );
 
+  Future<Transferencia> baixa({required String item, String? destino}) =>
+      PonteNucleo.instance.api.crateApiPonteBaixa(
+        that: this,
+        item: item,
+        destino: destino,
+      );
+
   Future<List<ItemArquivo>> buscaArquivos({
     required String fonte,
     required String texto,
@@ -3516,8 +4497,14 @@ class PonteImpl extends RustOpaque implements Ponte {
     limite: limite,
   );
 
+  Future<void> cancela({required String id}) =>
+      PonteNucleo.instance.api.crateApiPonteCancela(that: this, id: id);
+
   void cancelaMiniatura({required int n}) =>
       PonteNucleo.instance.api.crateApiPonteCancelaMiniatura(that: this, n: n);
+
+  Future<List<Conflito>> conflitos() =>
+      PonteNucleo.instance.api.crateApiPonteConflitos(that: this);
 
   Future<ResultadoItens> copiaItens({
     required String fonte,
@@ -3543,6 +4530,15 @@ class PonteImpl extends RustOpaque implements Ponte {
     estilo: estilo,
   );
 
+  Future<void> defineLimite({
+    PlatformInt64? arquivos,
+    PlatformInt64? miniaturas,
+  }) => PonteNucleo.instance.api.crateApiPonteDefineLimite(
+    that: this,
+    arquivos: arquivos,
+    miniaturas: miniaturas,
+  );
+
   Future<Documento?> documento({required String colecao, required String id}) =>
       PonteNucleo.instance.api.crateApiPonteDocumento(
         that: this,
@@ -3561,6 +4557,32 @@ class PonteImpl extends RustOpaque implements Ponte {
     depoisDe: depoisDe,
   );
 
+  Future<Sessao> entra({
+    required bool nova,
+    required String servidor,
+    required String usuario,
+    required String senha,
+    required String aparelho,
+  }) => PonteNucleo.instance.api.crateApiPonteEntra(
+    that: this,
+    nova: nova,
+    servidor: servidor,
+    usuario: usuario,
+    senha: senha,
+    aparelho: aparelho,
+  );
+
+  Future<ItemArquivo> envia({
+    required String caminho,
+    required String pasta,
+    String? nome,
+  }) => PonteNucleo.instance.api.crateApiPonteEnvia(
+    that: this,
+    caminho: caminho,
+    pasta: pasta,
+    nome: nome,
+  );
+
   Stream<AvisoPonte> escuta() =>
       PonteNucleo.instance.api.crateApiPonteEscuta(that: this);
 
@@ -3570,8 +4592,16 @@ class PonteImpl extends RustOpaque implements Ponte {
   Future<void> esqueceFonte({required String fonte}) => PonteNucleo.instance.api
       .crateApiPonteEsqueceFonte(that: this, fonte: fonte);
 
+  EstadoSincronia estado() =>
+      PonteNucleo.instance.api.crateApiPonteEstado(that: this);
+
   Future<void> fecha() =>
       PonteNucleo.instance.api.crateApiPonteFecha(that: this);
+
+  Future<void> fixa({required String item, required bool fixado}) => PonteNucleo
+      .instance
+      .api
+      .crateApiPonteFixa(that: this, item: item, fixado: fixado);
 
   Future<List<Fonte>> fontes() =>
       PonteNucleo.instance.api.crateApiPonteFontes(that: this);
@@ -3593,6 +4623,12 @@ class PonteImpl extends RustOpaque implements Ponte {
         fonte: fonte,
         id: id,
       );
+
+  Future<void> ligaRede({required bool ligada}) => PonteNucleo.instance.api
+      .crateApiPonteLigaRede(that: this, ligada: ligada);
+
+  Future<void> limpaCache() =>
+      PonteNucleo.instance.api.crateApiPonteLimpaCache(that: this);
 
   Future<PaginaArquivos> lista({
     required String fonte,
@@ -3663,6 +4699,12 @@ class PonteImpl extends RustOpaque implements Ponte {
     ids: ids,
   );
 
+  Future<void> pausa({required String id}) =>
+      PonteNucleo.instance.api.crateApiPontePausa(that: this, id: id);
+
+  Future<List<MudancaPendente>> pendentes() =>
+      PonteNucleo.instance.api.crateApiPontePendentes(that: this);
+
   Future<ItemArquivo> renomeia({
     required String fonte,
     required String id,
@@ -3681,6 +4723,28 @@ class PonteImpl extends RustOpaque implements Ponte {
         pasta: pasta,
       );
 
+  Future<void> resolve({
+    required String conflito,
+    required EscolhaConflito escolha,
+  }) => PonteNucleo.instance.api.crateApiPonteResolve(
+    that: this,
+    conflito: conflito,
+    escolha: escolha,
+  );
+
+  Future<void> retoma({required String id}) =>
+      PonteNucleo.instance.api.crateApiPonteRetoma(that: this, id: id);
+
+  Future<void> sai() => PonteNucleo.instance.api.crateApiPonteSai(that: this);
+
+  Sessao? sessao() => PonteNucleo.instance.api.crateApiPonteSessao(that: this);
+
+  Future<void> tenta() =>
+      PonteNucleo.instance.api.crateApiPonteTenta(that: this);
+
+  Future<List<Transferencia>> transferencias() =>
+      PonteNucleo.instance.api.crateApiPonteTransferencias(that: this);
+
   Future<List<ItemArquivo>> trilha({
     required String fonte,
     required String id,
@@ -3689,4 +4753,7 @@ class PonteImpl extends RustOpaque implements Ponte {
     fonte: fonte,
     id: id,
   );
+
+  Future<UsoCache> usoCache() =>
+      PonteNucleo.instance.api.crateApiPonteUsoCache(that: this);
 }

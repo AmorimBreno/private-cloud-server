@@ -1,3 +1,4 @@
+import '../../cena/enfeites/loja.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -127,6 +128,10 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
     }
   }
 
+  /// Quantos lugares de onde uma imagem pode partir estão montados.
+  @visibleForTesting
+  int get partidas => _palco.partidas.length;
+
   // ---- pedidos de fora
   void abre(String id, {PartidaState? de, Rect? lugar}) {
     if (_cal == _Cal.alto) {
@@ -187,7 +192,11 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
   }
 
   // ---- adicionar
+  /// Como a obra estava antes de entrar (era só uma sugestão), para desfazer.
+  Titulo? _era;
+
   void _entrega(Titulo o, Rect? capa) {
+    _era = loja.get(o.id)?.copia();
     fechaTudo();
     final ler = o.leitura;
     if (s.vista.ler != ler || s.vista.tipo != null && s.vista.tipo != o.tipo) s.vista = ler ? VistaEnt.estante : VistaEnt.assistir;
@@ -225,7 +234,8 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
       Estado.fim => 'Terminados',
       _ => o.leitura ? 'Na fila' : 'Minha lista',
     };
-    _mostra(o, 'entrou em $onde', () => loja.remove(o.id));
+    final era = _era;
+    _mostra(o, 'entrou em $onde', () => era == null ? loja.remove(o.id) : loja.volta(era));
   }
 
   void _mostra(Titulo o, String texto, VoidCallback desfaz) => setState(() {
@@ -296,6 +306,7 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
                     ? (s.comEstante
                           ? VistaEstante(
                               controle: _estante,
+                              enfeites: const LojaDosEnfeites(),
                               obras: _obras,
                               filtro: switch (_vista) {
                                 VistaEnt.livros => FiltroEstante.livros,

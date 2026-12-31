@@ -161,6 +161,11 @@ class PintorDeCena {
       ..restore();
   }
 
+  /// Quantos enfeites ainda podem ser desenhados pela primeira vez neste
+  /// quadro (o primeiro desenho é o caro); `null` não limita. Fica negativo se
+  /// sobrou algum.
+  int? estreias;
+
   void _enfeite(
     ui.Canvas c,
     Float64List d,
@@ -170,7 +175,14 @@ class PintorDeCena {
   ) {
     final n = b.enfeite;
     if (n == null) return;
-    final foto = _fotos[n] ??= _Foto();
+    var foto = _fotos[n];
+    if (foto == null) {
+      if (estreias case final e?) {
+        estreias = e - 1;
+        if (e <= 0) return;
+      }
+      foto = _fotos[n] = _Foto();
+    }
     final tam = n.tamanho, un = b.h / tam.height; // da cena por unidade dele
     final reflexo = d[i + Faces.iReflexo] != 0;
     final escala = un * _altura(d, i) * densidade;

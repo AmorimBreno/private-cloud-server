@@ -107,11 +107,11 @@ Future<VistaMontada> montaVista(
       ),
     ),
   );
-  for (var k = 0; k < 40; k++) {
+  for (var k = 0; k < 160; k++) {
     await t.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
     );
-    await t.pump();
+    await t.pump(const Duration(milliseconds: 1));
     if (find.byType(RepaintBoundary).evaluate().length > 1 &&
         v.controle.memoria != null) {
       break;

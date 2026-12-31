@@ -954,13 +954,13 @@ class PaginaFichaState extends State<PaginaFicha> with TickerProviderStateMixin 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 22),
+        const SizedBox(height: 40),
         if (total > 0) ...[
           Row(
-            spacing: estreito ? 14 : 20,
+            spacing: estreito ? 6 : 10,
             children: [
               NumeroDaPagina(pagina: p, total: total, tamanho: f, tinta: tinta, aoGravar: _gravaPagina),
-              Flexible(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -984,7 +984,6 @@ class PaginaFichaState extends State<PaginaFicha> with TickerProviderStateMixin 
                   ],
                 ),
               ),
-              const Spacer(),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 8,
@@ -1048,7 +1047,7 @@ class PaginaFichaState extends State<PaginaFicha> with TickerProviderStateMixin 
 
   // ---- apoio
   Widget _sinopse(bool estreito) => ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: 560),
+    constraints: BoxConstraints(maxWidth: ver ? 600 : 575),
     child: Text(o.sinopse, style: figtree(estreito ? 16 : 17, peso: 500, altura: 1.5, cor: tinta.texto)),
   );
 

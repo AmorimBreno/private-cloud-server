@@ -7,7 +7,6 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Conflito`, `EscolhaConflito`, `MudancaPendente`, `UsoCache`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`, `hash`, `hash`, `partial_cmp`
 
 class AvisoConta {
@@ -130,6 +129,53 @@ enum CodigoErro {
 
 enum Conexao { semConta, desconectado, conectando, conectado }
 
+class Conflito {
+  final String id;
+  final String colecao;
+  final String alvo;
+  final String nome;
+  final String minha;
+  final String doServidor;
+  final PlatformInt64 em;
+  final String? copia;
+
+  const Conflito({
+    required this.id,
+    required this.colecao,
+    required this.alvo,
+    required this.nome,
+    required this.minha,
+    required this.doServidor,
+    required this.em,
+    this.copia,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      colecao.hashCode ^
+      alvo.hashCode ^
+      nome.hashCode ^
+      minha.hashCode ^
+      doServidor.hashCode ^
+      em.hashCode ^
+      copia.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Conflito &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          colecao == other.colecao &&
+          alvo == other.alvo &&
+          nome == other.nome &&
+          minha == other.minha &&
+          doServidor == other.doServidor &&
+          em == other.em &&
+          copia == other.copia;
+}
+
 class Documento {
   final String colecao;
   final String id;
@@ -190,6 +236,8 @@ class Erro implements FrbException {
           codigo == other.codigo &&
           mensagem == other.mensagem;
 }
+
+enum EscolhaConflito { minha, doServidor, ambas }
 
 class Espaco {
   final PlatformInt64 usado;
@@ -443,6 +491,41 @@ class MudancaDocumento {
           corpo == other.corpo;
 }
 
+class MudancaPendente {
+  final String id;
+  final String descricao;
+  final PlatformInt64 em;
+  final int tentativas;
+  final String? erro;
+
+  const MudancaPendente({
+    required this.id,
+    required this.descricao,
+    required this.em,
+    required this.tentativas,
+    this.erro,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      descricao.hashCode ^
+      em.hashCode ^
+      tentativas.hashCode ^
+      erro.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MudancaPendente &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          descricao == other.descricao &&
+          em == other.em &&
+          tentativas == other.tentativas &&
+          erro == other.erro;
+}
+
 class Ordem {
   final CampoOrdem por;
   final bool crescente;
@@ -606,4 +689,39 @@ class Transferencia {
           estado == other.estado &&
           porSegundo == other.porSegundo &&
           erro == other.erro;
+}
+
+class UsoCache {
+  final PlatformInt64 arquivos;
+  final PlatformInt64 fixados;
+  final PlatformInt64 limite;
+  final PlatformInt64 miniaturas;
+  final PlatformInt64 limiteMiniaturas;
+
+  const UsoCache({
+    required this.arquivos,
+    required this.fixados,
+    required this.limite,
+    required this.miniaturas,
+    required this.limiteMiniaturas,
+  });
+
+  @override
+  int get hashCode =>
+      arquivos.hashCode ^
+      fixados.hashCode ^
+      limite.hashCode ^
+      miniaturas.hashCode ^
+      limiteMiniaturas.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UsoCache &&
+          runtimeType == other.runtimeType &&
+          arquivos == other.arquivos &&
+          fixados == other.fixados &&
+          limite == other.limite &&
+          miniaturas == other.miniaturas &&
+          limiteMiniaturas == other.limiteMiniaturas;
 }

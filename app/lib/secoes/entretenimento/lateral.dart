@@ -54,7 +54,9 @@ class _EmAndamentoState extends State<EmAndamento> with SingleTickerProviderStat
   }
 
   List<TipoObra> get _tipos => widget.ler ? TipoObra.ler : TipoObra.ver;
-  void _refaz() => _ids = [for (final o in widget.loja.lista(_tipos, const [Estado.andamento]).take(_cabem)) o.id];
+  void _refaz() => _ids = [
+    for (final o in widget.loja.lista(_tipos, const [Estado.andamento]).take(_cabem)) o.id,
+  ];
 
   @override
   void didUpdateWidget(EmAndamento oldWidget) {
@@ -184,73 +186,90 @@ class _LinhaState extends State<_Linha> {
     final x = o.serial ? o.seguinte : null;
     return SizedBox(
       height: 46,
-      child: Clicavel(
-        rotulo: o.titulo,
-        escala: 1,
-        raio: 12,
-        aoTocar: () => widget.aoAbrir(o.id, retanguloGlobal(_capa.currentContext)),
-        construtor: (_, c) => Container(
-          padding: const EdgeInsets.only(left: 10, right: 6),
-          decoration: BoxDecoration(
-            color: Color.fromRGBO(255, 255, 255, c.apontado ? .34 : 0),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                key: _capa,
-                width: 24,
-                height: 36,
-                child: Capa(
-                  o,
-                  raio: 4,
-                  fonte: 8,
-                  sombra: const [BoxShadow(color: Color.fromRGBO(20, 24, 40, .22), offset: Offset(0, 1), blurRadius: 4)],
-                ),
+      child: Stack(
+        alignment: Alignment.centerRight,
+        children: [
+          Clicavel(
+            rotulo: o.titulo,
+            escala: 1,
+            raio: 12,
+            aoTocar: () => widget.aoAbrir(o.id, retanguloGlobal(_capa.currentContext)),
+            construtor: (_, c) => Container(
+              padding: const EdgeInsets.only(left: 10, right: 6),
+              decoration: BoxDecoration(
+                color: Color.fromRGBO(255, 255, 255, c.apontado ? .34 : 0),
+                borderRadius: BorderRadius.circular(12),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(o.titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: figtree(14, peso: 500, altura: 1.25)),
-                    Rola(_curto(o), estilo: figtree(12, altura: 1.25, cor: Cores.apagado, numerosIguais: true)),
-                  ],
-                ),
-              ),
-              if (x != null || _verde != null)
-                Clicavel(
-                  rotulo: x == null ? 'Visto' : 'Vi o episódio ${x.e} de ${o.titulo}',
-                  escala: .9,
-                  aoTocar: () {
-                    widget.loja.avanca(o.id);
-                    _verde?.cancel();
-                    setState(() {
-                      _verde = Timer(const Duration(milliseconds: 700), () => mounted ? setState(() => _verde = null) : null);
-                    });
-                  },
-                  construtor: (_, c) => Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: _verde != null
-                          ? const Color(0xff2e8b63)
-                          : Cores.tinta.withValues(alpha: c.apontado ? 1 : 0),
-                    ),
-                    child: Icone(
-                      Icones.certo,
-                      tamanho: 17,
-                      traco: 2.2,
-                      cor: c.apontado || _verde != null ? const Color(0xffffffff) : Cores.apagado,
+              child: Row(
+                children: [
+                  SizedBox(
+                    key: _capa,
+                    width: 24,
+                    height: 36,
+                    child: Capa(
+                      o,
+                      raio: 4,
+                      fonte: 8,
+                      sombra: const [
+                        BoxShadow(color: Color.fromRGBO(20, 24, 40, .22), offset: Offset(0, 1), blurRadius: 4),
+                      ],
                     ),
                   ),
-                ),
-            ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          o.titulo,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: figtree(14, peso: 500, altura: 1.25),
+                        ),
+                        Rola(_curto(o), estilo: figtree(12, altura: 1.25, cor: Cores.apagado, numerosIguais: true)),
+                      ],
+                    ),
+                  ),
+                  if (x != null || _verde != null) const SizedBox(width: 32),
+                ],
+              ),
+            ),
           ),
-        ),
+          if (x != null || _verde != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Clicavel(
+                rotulo: x == null ? 'Visto' : 'Vi o episódio ${x.e} de ${o.titulo}',
+                escala: .9,
+                aoTocar: () {
+                  widget.loja.avanca(o.id);
+                  _verde?.cancel();
+                  setState(() {
+                    _verde = Timer(
+                      const Duration(milliseconds: 700),
+                      () => mounted ? setState(() => _verde = null) : null,
+                    );
+                  });
+                },
+                construtor: (_, c) => Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _verde != null ? const Color(0xff2e8b63) : Cores.tinta.withValues(alpha: c.apontado ? 1 : 0),
+                  ),
+                  child: Icone(
+                    Icones.certo,
+                    tamanho: 17,
+                    traco: 2.2,
+                    cor: c.apontado || _verde != null ? const Color(0xffffffff) : Cores.apagado,
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

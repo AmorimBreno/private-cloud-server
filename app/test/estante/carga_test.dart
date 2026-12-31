@@ -43,6 +43,28 @@ Arrumacao cheia(List<Obra> obras) {
   };
 }
 
+/// Os dez enfeites espalhados pelas primeiras prateleiras de cada trecho.
+Arrumacao comEnfeites(Arrumacao a) {
+  const em = {
+    Secao.andamento: ['luminaria', 'xicara', 'relogio', 'retrato', 'gato'],
+    Secao.fila: ['planta', 'globo'],
+    Secao.fim: ['estatua', 'moedas', 'baleia'],
+  };
+  return {
+    for (final MapEntry(:key, :value) in em.entries)
+      key: [
+        for (
+          var i = 0;
+          i < math.max(value.length, a[key]?.length ?? 0);
+          i++
+        ) ...[
+          if (i < value.length) '@${value[i]}',
+          ?a[key]?.elementAtOrNull(i),
+        ],
+      ],
+  };
+}
+
 class Medida {
   final List<double> _ms = [];
   int faces = 0;
@@ -88,7 +110,7 @@ void main() {
     {
       test('$n obras, ${lombadas ? 'só lombadas' : 'só capas'}', () async {
         final obras = muitas(n);
-        final arr = lombadas ? cheia(obras) : const <Secao, List<String>>{};
+        final arr = comEnfeites(lombadas ? cheia(obras) : const {});
         final tela = await Tela3D.carrega();
         final capas = CapasMedidas();
         final r = Stopwatch()..start();
@@ -100,8 +122,12 @@ void main() {
           loja: const LojaDosEnfeites(),
           calmo: false,
           pintor: PintorDeCena(tela, capas),
-        )..aquece();
+        );
         final abre = r.elapsedMicroseconds / 1000;
+        final aquece = Medida();
+        for (var falta = true; falta;) {
+          aquece.quadro(() => falta = m.aquece());
+        }
 
         void quadro(Medida q) {
           ui.Picture? p;
@@ -173,14 +199,15 @@ void main() {
         }
         final mem1 = ProcessInfo.currentRss;
 
-        // Parar: sem enfeites, nenhum quadro depois do repouso.
+        // Parar: depois do repouso só os enfeites pedem quadro.
         var ate = 0;
-        while (m.passo(1000 / 120) && ate < 2000) {
+        while (m.passo(1000 / 120) && !m.soEnfeites && ate < 2000) {
           ate++;
         }
         // ignore: avoid_print
         print(
           '\n== $n ${lombadas ? 'lombadas' : 'capas'}: montar ${abre.toStringAsFixed(0)} ms\n'
+          'preparar $aquece\n'
           'aparição $surge\nrolagem  $rola\nmergulho $voa\n'
           'começo do voo $aperta\nmudar    $troca\n'
           'capas    ${capas.feitas}\n'
@@ -202,10 +229,9 @@ void main() {
       t,
       tela: const Size(1500, 900),
       obras: muitas(10000),
-      arrumacao: const {},
+      arrumacao: comEnfeites(const {}),
     );
-    await corre(t, 1500);
-    final q = Medida(), voo = Medida(), r = Stopwatch();
+    final q = Medida(), voo = Medida(), entra = Medida(), r = Stopwatch();
     Future<void> quadro(Medida q) async {
       r
         ..reset()
@@ -214,6 +240,9 @@ void main() {
       q._ms.add(r.elapsedMicroseconds / 1000);
     }
 
+    for (var i = 0; i < 190; i++) {
+      await quadro(entra);
+    }
     final p = TestPointer(9, PointerDeviceKind.mouse)
       ..hover(const Offset(700, 500));
     for (var i = 0; i < 400; i++) {
@@ -236,7 +265,9 @@ void main() {
       }
     }
     // ignore: avoid_print
-    print('\n== vista, 10000 (montar, medir, pintar e compor)\n$q\n$voo');
+    print(
+      '\n== vista, 10000 (montar, medir, pintar e compor)\n$entra\n$q\n$voo',
+    );
     expect(q.media, lessThan(12));
   });
 }

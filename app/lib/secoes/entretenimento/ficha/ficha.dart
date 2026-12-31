@@ -253,7 +253,10 @@ class FichaEntState extends State<FichaEnt> with TickerProviderStateMixin implem
     setState(() {});
     final f = _antes;
     _foco.unfocus();
-    if (f != null && f.context != null) f.requestFocus();
+    // a vista de trás só volta a aceitar foco depois deste quadro
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _atual == null && f?.context != null) f!.requestFocus();
+    });
   }
 
   // ---- a fila de quem está passando: uma mola só leva todos; pedir de novo

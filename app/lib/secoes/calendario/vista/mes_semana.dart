@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../movimento/mola.dart';
+
 import '../cartoes/base.dart';
 import 'fluxo.dart';
 import 'mes_conta.dart';
@@ -22,7 +24,9 @@ class ReguaDoMes extends ChangeNotifier {
   void poe(double x) {
     px = x;
     if (alto <= 0) return;
-    final i = x.floor(), f = x - i, (at, an) = medidaDoMes(i), (bt, bn) = medidaDoMes(i + 1);
+    final i = x.floor(), f = x - i;
+    final (at, an) = medidaDoMes(i);
+    final (bt, bn) = medidaDoMes(i + 1);
     n = an + (bn - an) * f;
     t = at + (bt - at) * f;
     h = alto / n;
@@ -96,7 +100,7 @@ class _SemanaDoMesState extends State<SemanaDoMes> {
   final _guardados = <String, (Object, Widget)>{};
   int _em = -1;
 
-  Widget _cartao(NaSemana i, bool longe, bool cobre) {
+  Widget _cartao(NaSemana i, bool longe) {
     final levado = i.e.id == widget.levado, novo = i.e.id == widget.novo;
     final marca = (i.e, i.p, levado, novo, longe, widget.versao);
     final g = _guardados[i.k];
@@ -122,7 +126,10 @@ class _SemanaDoMesState extends State<SemanaDoMes> {
       final r = widget.regua, a = domingoDe(widget.w), cabe = r.cabe, itens = widget.itens;
       final dias = [for (var i = 0; i < 7; i++) mais(a, i)];
       final longe = [for (final d in dias) mesNumero(d) != r.mes.value];
-      final vistos = [for (final i in itens) if (i.t < cabe) i];
+      final vistos = [
+        for (final i in itens)
+          if (i.t < cabe && (i.varios || dias[i.a] != widget.aberto)) i,
+      ];
       _guardados.removeWhere((k, _) => !vistos.any((i) => i.k == k));
       final s = widget.escolha;
       final sel = s != null && s.$1.compareTo(dias[6]) <= 0 && s.$2.compareTo(a) >= 0
@@ -159,7 +166,7 @@ class _SemanaDoMesState extends State<SemanaDoMes> {
           for (final i in vistos)
             LayoutId(
               id: i.k,
-              child: _cartao(i, longe.sublist(i.a, i.z + 1).every((x) => x), false),
+              child: _cartao(i, longe.sublist(i.a, i.z + 1).every((x) => x)),
             ),
         ],
       );

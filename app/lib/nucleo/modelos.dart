@@ -198,7 +198,7 @@ class PaginaArquivos {
 class Espaco {
   const Espaco({required this.usado, required this.livre, required this.total});
 
-  /// Ocupado pela fonte.
+  /// No servidor, o que os arquivos somam; na pasta local, o que o disco tem ocupado.
   final int usado;
   final int livre;
   final int total;

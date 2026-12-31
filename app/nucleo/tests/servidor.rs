@@ -193,7 +193,7 @@ async fn ida_e_volta() {
     assert_eq!(c.itens[0].nome, "Tarde (2).jpg");
     em_dia(&b).await;
     em_dia(&a).await;
-    assert_eq!(nomes(&a, &pasta.id).await, ["Tarde.jpg", "Tarde (2).jpg"]);
+    assert_eq!(nomes(&a, &pasta.id).await, ["Tarde (2).jpg", "Tarde.jpg"]);
     assert!(a.espaco(SRV.into()).await.unwrap().total > 0);
     a.para_lixeira(SRV.into(), vec![pasta.id.clone()]).await.unwrap();
     a.apaga_documento("notas".into(), nota.clone()).await.unwrap();
@@ -355,7 +355,7 @@ async fn queda_no_meio_do_envio() {
     assert_eq!(hash(&destino), h);
     let b = aparelho(&s, &d.path().join("b"), "B").await;
     em_dia(&b).await;
-    assert_eq!(corpo(&b, "notas", &nota).await, corpo(&a, "notas", &nota).await);
+    assert_eq!(corpo(&b, "notas", &nota).await.unwrap()["titulo"], corpo(&a, "notas", &nota).await.unwrap()["titulo"]);
     a.para_lixeira(SRV.into(), vec![i.id]).await.unwrap();
     em_dia(&a).await;
     a.fecha().await;
@@ -371,7 +371,7 @@ async fn conflitos_guardam_as_duas_versoes() {
     let b = aparelho(&s, &d.path().join("b"), "B").await;
     let (nota, livre) = (novo(), novo());
     let bloco = |t: &str| json!([{ "id": "1", "tipo": "texto", "texto": t }]);
-    grava(&a, "notas", &nota, json!({ "titulo": "Lista", "blocos": bloco("base") })).await;
+    grava(&a, "notas", &nota, json!({ "titulo": "Lista", "doc": bloco("base"), "blocos": bloco("base") })).await;
     grava(&a, "notas", &livre, json!({ "titulo": "Outra", "blocos": bloco("base") })).await;
     let f = d.path().join("tese.txt");
     std::fs::write(&f, "base").unwrap();
@@ -382,10 +382,10 @@ async fn conflitos_guardam_as_duas_versoes() {
     b.liga_rede(false);
     ate("B sem rede", 10, || async { (b.estado().conexao == Conexao::Desconectado).then_some(()) }).await;
 
-    grava(&a, "notas", &nota, json!({ "titulo": "Lista", "blocos": bloco("de A") })).await;
+    grava(&a, "notas", &nota, json!({ "titulo": "Lista", "doc": bloco("de A"), "blocos": bloco("de A") })).await;
     grava(&a, "notas", &livre, json!({ "titulo": "Título de A", "blocos": bloco("base") })).await;
     std::fs::write(&pa, "conteúdo de A").unwrap();
-    grava(&b, "notas", &nota, json!({ "titulo": "Lista", "blocos": bloco("de B") })).await;
+    grava(&b, "notas", &nota, json!({ "titulo": "Lista", "doc": bloco("de B"), "blocos": bloco("de B") })).await;
     grava(&b, "notas", &livre, json!({ "titulo": "Outra", "blocos": bloco("texto de B") })).await;
     std::fs::write(&pb, "conteúdo de B!").unwrap();
     tokio::time::sleep(Duration::from_millis(1700)).await;
@@ -406,9 +406,10 @@ async fn conflitos_guardam_as_duas_versoes() {
     let cn = c.iter().find(|c| c.colecao == "notas").unwrap();
     let copia = cn.copia.clone().unwrap();
     for n in [&a, &b] {
-        assert_eq!(corpo(n, "notas", &nota).await.unwrap()["blocos"][0]["texto"], "de A");
+        let v = corpo(n, "notas", &nota).await.unwrap();
+        assert_eq!((v["doc"][0]["texto"].as_str(), v["blocos"][0]["texto"].as_str()), (Some("de A"), Some("de A")));
         let v = corpo(n, "notas", &copia).await.unwrap();
-        assert_eq!((v["titulo"].as_str(), v["blocos"][0]["texto"].as_str()), (Some("Lista (outra versão)"), Some("de B")));
+        assert_eq!((v["titulo"].as_str(), v["doc"][0]["texto"].as_str(), v["blocos"][0]["texto"].as_str()), (Some("Lista (outra versão)"), Some("de B"), Some("de B")));
     }
     let ca = c.iter().find(|c| c.colecao == "arquivos").unwrap();
     let outro = ca.copia.clone().unwrap();

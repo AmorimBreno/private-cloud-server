@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import '../../../cena/capas.dart';
 import '../../../cena/enfeite_contrato.dart';
 import '../../../cena/estante.dart' show CliqueEm;
+import '../../../cena/geral.dart';
 import '../../../cena/motor.dart';
 import '../../../cena/obra.dart';
 import '../../../cena/pintor.dart';
@@ -32,8 +33,12 @@ class ControleEstante extends ChangeNotifier {
   bool get naFileira => _v?._motor?.modo == ModoEstante.fileira;
 
   /// Leva a câmera até uma obra.
-  void mergulha(String id, [int volume = 0]) =>
-      _v?._motor?.mergulha(id, volume);
+  void mergulha(String id, [int volume = 0]) {
+    final v = _v, m = v?._motor;
+    if (m != null) return m.mergulha(id, volume);
+    // Ainda se preparando: vai assim que aparecer.
+    v?._logoQueAbrir = (m) => m.mergulha(id, volume);
+  }
 
   /// Volta para a estante inteira. `false` se já estava nela.
   bool volta() {
@@ -132,17 +137,25 @@ class _VistaEstanteState extends State<VistaEstante>
   final FocusNode _foco = FocusNode(debugLabel: 'estante');
   final ValueNotifier<bool> _bandeja = ValueNotifier(false);
   final ValueNotifier<int> _seta = ValueNotifier(0);
-  final Stopwatch _tempo = Stopwatch()..start();
+  final Stopwatch _tempo = Stopwatch()..start(); // só para o ritmo dos gestos
   final GlobalKey _cena = GlobalKey();
   static Future<Tela3D>? _carregando;
 
   MotorEstante? _motor;
   Tela3D? _tela;
   Duration _ant = Duration.zero;
-  int _parouEm = 0;
+  Duration? _parouEm; // no relógio dos quadros
   Timer? _habito;
-  bool _ligada = true, _semLeitura = true, _ja = false;
+  bool _ligada = true, _ja = false, _acordou = false;
   int _leitura = 0, _guardada = -1;
+
+  // A preparação, antes de aparecer.
+  MotorEstante? _fazendo;
+  (Size, double)? _medida;
+  List<String>? _aCriar;
+  Timer? _fatia, _sobras;
+  int _fatias = 0;
+  void Function(MotorEstante)? _logoQueAbrir;
 
   double get _agora => _tempo.elapsedMicroseconds / 1000;
 
@@ -179,6 +192,7 @@ class _VistaEstanteState extends State<VistaEstante>
     _ligada = ligada;
     if (ligada) {
       _acorda();
+      if (_medida != null) _prepara();
       // As setas valem assim que a estante aparece, sem tirar o foco de
       // quem já o tem.
       if (FocusManager.instance.primaryFocus is FocusScopeNode?) {
@@ -186,6 +200,9 @@ class _VistaEstanteState extends State<VistaEstante>
       }
     } else {
       _habito?.cancel();
+      _fatia?.cancel();
+      _sobras?.cancel();
+      _fatia = _sobras = null;
       _motor?.geral
         ?..cancelaArrasto()
         ..saiu();
@@ -199,8 +216,10 @@ class _VistaEstanteState extends State<VistaEstante>
     widget.controle?._v = null;
     _guarda();
     _habito?.cancel();
+    _fatia?.cancel();
+    _sobras?.cancel();
     _relogio.dispose();
-    final m = _motor;
+    final m = _motor ?? _fazendo;
     if (m != null) {
       m.solta();
     } else {
@@ -215,6 +234,57 @@ class _VistaEstanteState extends State<VistaEstante>
   void _guarda() {
     final g = _motor?.geral;
     if (g != null) widget.aoGuardar?.call(g.memoria());
+  }
+
+  /// Os enfeites e as capas à vista ficam prontos aos poucos, um pedaço por
+  /// volta, para a entrada não disputar quadro com desenho nenhum.
+  void _prepara() {
+    if (_ligada && _motor == null) {
+      _fatia ??= Timer(Duration.zero, _umPouco);
+    }
+  }
+
+  void _umPouco() {
+    _fatia = null;
+    final loja = widget.enfeites;
+    final (t, dens) = _medida!;
+    final falta = _aCriar ??= loja == null
+        ? []
+        : EstanteGeral.especiesEm(widget.arrumacao, widget.memoria, loja);
+    if (falta.isNotEmpty) {
+      _le(loja!, falta.removeLast());
+      return _prepara();
+    }
+    final m = _fazendo ??= _faz(t, dens);
+    if (m.aquece() && _fatias++ < 80) return _prepara();
+    setState(() {
+      _fazendo = null;
+      _motor = m;
+    });
+    m.geral.entra();
+    _logoQueAbrir?.call(m);
+    _logoQueAbrir = null;
+  }
+
+  final Set<String> _lidas = {};
+
+  /// Criar o primeiro de cada espécie lê o desenho, que fica guardado.
+  void _le(LojaDeEnfeites loja, String nome) {
+    if (_lidas.add(nome)) loja.cria(nome, calmo: true)?.solta();
+  }
+
+  /// As espécies que só a bandeja mostra, uma por vez, com a estante quieta.
+  void _leSobras() {
+    final loja = widget.enfeites;
+    if (_sobras != null || loja == null) return;
+    final nome = loja.nomes.where((n) => !_lidas.contains(n)).firstOrNull;
+    if (nome == null) return;
+    _sobras = Timer(const Duration(milliseconds: 90), () {
+      _sobras = null;
+      if (_relogio.isActive && !_motor!.soEnfeites) return;
+      _le(loja, nome);
+      _leSobras();
+    });
   }
 
   MotorEstante _faz(Size t, double dens) {
@@ -232,11 +302,9 @@ class _VistaEstanteState extends State<VistaEstante>
     m
       ..densidade = dens
       ..aoAcordar = _acorda
-      ..aoMudar = _anota
-      ..aquece();
+      ..aoMudar = _anota;
     if (widget.hoje != null) m.geral.hoje = widget.hoje!;
     m.avisos.addListener(() => widget.controle?._mudou());
-    m.geral.entra();
     return m;
   }
 
@@ -249,26 +317,40 @@ class _VistaEstanteState extends State<VistaEstante>
     _habito = null;
     _ja = true;
     if (!_ligada || !mounted || _relogio.isActive || _motor == null) return;
-    _ant = Duration.zero;
-    if (_parouEm > 0) {
-      _motor!.dormiu(_tempo.elapsedMilliseconds - _parouEm.toDouble());
-    }
+    _acordou = true;
     unawaited(_relogio.start());
   }
 
   void _tique(Duration t) {
-    final ms = (t - _ant).inMicroseconds / 1000, m = _motor!;
-    // Um enfeite sozinho se mexendo não precisa de mais que 60 quadros por
-    // segundo, mesmo numa tela de 120.
-    if (ms <= 0 || m.soEnfeites && !_ja && ms < 15) return;
-    _ant = t;
+    final m = _motor!, agora = SchedulerBinding.instance.currentFrameTimeStamp;
+    var ms = (t - _ant).inMicroseconds / 1000;
+    if (_acordou) {
+      // O primeiro quadro já vale: conta desde que parou.
+      final p = _parouEm;
+      ms = p == null ? 0 : (agora - p).inMicroseconds / 1000;
+      _ant = t;
+      _acordou = false;
+      if (ms <= 0) return;
+      final cena = math.min(ms, 1000 / 60);
+      m.dormiu(math.min(ms - cena, 60000));
+      ms = cena;
+    } else {
+      // Um enfeite sozinho se mexendo não precisa de mais que 60 quadros por
+      // segundo, mesmo numa tela de 120.
+      if (ms <= 0 || m.soEnfeites && !_ja && ms < 15) return;
+      _ant = t;
+      if (ms > 48) m.dormiu(math.min(ms - 48, 60000));
+    }
     _ja = false;
     final mexe = m.passo(math.min(ms, 48));
     _olhaSeta();
-    if (!mexe || m.soEnfeites) m.adianta();
+    if (!mexe || m.soEnfeites) {
+      m.adianta();
+      _leSobras();
+    }
     if (mexe) return;
     _relogio.stop();
-    _parouEm = _tempo.elapsedMilliseconds;
+    _parouEm = agora;
     _lePorCima();
     if (_guardada != m.geral.geracao) {
       _guardada = m.geral.geracao;
@@ -276,16 +358,31 @@ class _VistaEstanteState extends State<VistaEstante>
     }
     final h = m.proximoHabito;
     if (h != null) {
-      _habito = Timer(Duration(milliseconds: h.ceil() + 1), _acorda);
+      // Um pouco antes, para cair no quadro certo e não no seguinte.
+      _habito = Timer(
+        Duration(microseconds: math.max(1000, ((h - 4) * 1000).round())),
+        _acorda,
+      );
     }
   }
 
-  /// Quem lê a tela só recebe a lista nova quando a cena para.
+  /// Quem lê a tela só recebe a lista nova quando a cena para, e só se mudou.
   void _lePorCima() {
-    if (SemanticsBinding.instance.semanticsEnabled || _semLeitura) {
-      _semLeitura = false;
-      setState(() => _leitura++);
-    }
+    if (!SemanticsBinding.instance.semanticsEnabled) return;
+    final m = _motor!, g = m.geral, f = m.aberta.foco;
+    final l = Object.hash(
+      m.modo,
+      identityHashCode(f?.obra),
+      _aberta ? m.capaAberta() : null,
+      g.s,
+      _aberta
+          ? 0
+          : Object.hashAllUnordered([
+              for (final c in g.vivos)
+                if (!c.saindo) Object.hash(c.chave, c.obra, c.i, c.cx),
+            ]),
+    );
+    if (l != _leitura) setState(() => _leitura = l);
   }
 
   // ---------- ponteiro
@@ -553,12 +650,17 @@ class _VistaEstanteState extends State<VistaEstante>
         return const SizedBox.expand();
       }
       final dens = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
-      final m = _motor ??= _faz(t, dens);
+      final m = _motor;
+      if (m == null) {
+        _medida = (t, dens);
+        _prepara();
+        return const SizedBox.expand();
+      }
       m.densidade = dens;
       final c = calmo(context);
       if (m.geral.calmo != c) m.geral.calmo = m.aberta.calmo = c;
       m.tamanho(t.width, t.height);
-      if (!_relogio.isActive && _parouEm == 0) {
+      if (!_relogio.isActive && _parouEm == null) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _acorda());
       }
       return Focus(

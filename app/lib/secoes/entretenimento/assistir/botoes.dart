@@ -88,11 +88,14 @@ class _Fundo extends CustomPainter {
 
 /// O que muda de desenho aparece no lugar do outro, em 140 ms.
 class TrocaMacia extends StatelessWidget {
-  const TrocaMacia({super.key, required this.chave, required this.child, this.ms = 140, this.alinha = Alignment.center});
+  const TrocaMacia({super.key, required this.chave, required this.child, this.ms = 140, this.alinha = Alignment.center, this.cheia = false});
   final Object chave;
   final Widget child;
   final int ms;
   final Alignment alinha;
+
+  /// Ocupa a largura toda: o antigo não pode passar dela.
+  final bool cheia;
 
   @override
   Widget build(BuildContext context) => calmo(context)
@@ -102,7 +105,7 @@ class TrocaMacia extends StatelessWidget {
           layoutBuilder: (atual, velhos) => Stack(
             alignment: alinha,
             children: [
-              for (final v in velhos) Positioned.fill(child: OverflowBox(maxWidth: double.infinity, alignment: alinha, child: v)),
+              for (final v in velhos) Positioned.fill(child: cheia ? Align(alignment: alinha, child: v) : OverflowBox(maxWidth: double.infinity, alignment: alinha, child: v)),
               ?atual,
             ],
           ),

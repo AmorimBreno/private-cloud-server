@@ -72,7 +72,7 @@ class Nota {
   Object get rosto => Object.hash(titulo, capa, cor, identityHashCode(corpo['doc']), mod);
 }
 
-enum Forma { caderno, espiral, fichario, divisoria }
+enum FormaPasta { caderno, espiral, fichario, divisoria }
 
 class Pasta {
   Pasta(this.id, this.corpo, {this.versao = 0});
@@ -81,7 +81,7 @@ class Pasta {
   int versao;
 
   String get nome => corpo['nome'] as String? ?? '';
-  Forma get forma => Forma.values.asNameMap()[corpo['forma']] ?? Forma.caderno;
+  FormaPasta get forma => FormaPasta.values.asNameMap()[corpo['forma']] ?? FormaPasta.caderno;
   String get cor => corpo['cor'] as String? ?? 'azul';
   String? get pai => corpo['pai'] as String?;
   String? get capa => corpo['capa'] as String?;
@@ -278,7 +278,7 @@ class LojaAnotacoes extends ChangeNotifier {
 
   Pasta criaPasta({
     required String nome,
-    Forma forma = Forma.caderno,
+    FormaPasta forma = FormaPasta.caderno,
     String cor = 'azul',
     String? capa,
     bool etiqueta = true,
@@ -308,7 +308,7 @@ class LojaAnotacoes extends ChangeNotifier {
     }
     _suja(Colecoes.pastasDeNotas, id, ja: true);
     // Só o fichário tem divisórias: as notas delas voltam para o caderno.
-    if (p.forma != Forma.fichario && p.forma != Forma.divisoria) {
+    if (p.forma != FormaPasta.fichario && p.forma != FormaPasta.divisoria) {
       for (final d in divisorias(id)) {
         _soltaNotas(d.id, id);
         _tiraPasta(d.id);
@@ -454,7 +454,13 @@ class LojaAnotacoes extends ChangeNotifier {
     switch (d.colecao) {
       case Colecoes.notas:
         final n = _notas[d.id];
-        n == null ? _notas[d.id] = Nota(d.id, c, versao: d.versao) : (n..corpo = c)..versao = d.versao;
+        if (n == null) {
+          _notas[d.id] = Nota(d.id, c, versao: d.versao);
+        } else {
+          n
+            ..corpo = c
+            ..versao = d.versao;
+        }
       case Colecoes.pastasDeNotas:
         _pastas[d.id] = Pasta(d.id, c, versao: d.versao);
       case Colecoes.tabelas:

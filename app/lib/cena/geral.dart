@@ -288,7 +288,8 @@ class EstanteGeral {
     } else {
       for (final e in _passos.entries) {
         for (final p in e.value) {
-          final v = p.vaga, n = v == null ? null : _especie(v.substring(1));
+          final v = p.vaga,
+              n = v == null ? null : _especie(v.substring(1), loja);
           if (n != null) poeEnfeite(n, secao: e.key, vaga: v);
         }
       }
@@ -441,7 +442,21 @@ class EstanteGeral {
     return c;
   }
 
-  String? _especie(String n) {
+  /// As espécies que uma estante destas põe nas prateleiras ao abrir.
+  static List<String> especiesEm(
+    Arrumacao arrumacao,
+    MemoriaEstante? memoria,
+    LojaDeEnfeites loja,
+  ) => {
+    if (memoria != null)
+      for (final e in memoria.enfeites) e.nome
+    else
+      for (final l in arrumacao.values)
+        for (final m in l)
+          if (_Passo(m).vaga case final v?) ?_especie(v.substring(1), loja),
+  }.toList();
+
+  static String? _especie(String n, LojaDeEnfeites? loja) {
     for (final e in loja?.nomes ?? const <String>[]) {
       if (e.startsWith(n)) return e;
     }
@@ -1751,6 +1766,18 @@ class EstanteGeral {
   // ---------- entrada
 
   bool get entrou => _entrou;
+
+  /// Antes de [entra]: o que vai aparecer fica no lugar, para ser desenhado
+  /// uma vez fora da tela.
+  void posa() {
+    if (_vivos.isEmpty) _prateleirasAVista(.001);
+    if (_entrou) return;
+    for (final c in _vivos) {
+      c._v!
+        ..espera = 0
+        ..ap.x = 1;
+    }
+  }
 
   /// A primeira aparição: os livros pousam da esquerda para a direita, uma
   /// prateleira depois da outra.

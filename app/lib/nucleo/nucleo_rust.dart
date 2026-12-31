@@ -146,18 +146,11 @@ ItemArquivo _item(r.ItemArquivo i) => ItemArquivo(
   estilo: _mapa(i.estilo),
 );
 
-Fonte _fonte(r.Fonte f) => Fonte(
-  id: f.id,
-  tipo: TipoFonte.values[f.tipo.index],
-  nome: f.nome,
-  soLeitura: f.soLeitura,
-  caminho: f.caminho,
-);
+Fonte _fonte(r.Fonte f) =>
+    Fonte(id: f.id, tipo: TipoFonte.values[f.tipo.index], nome: f.nome, soLeitura: f.soLeitura, caminho: f.caminho);
 
-ResultadoItens _varios(r.ResultadoItens v) => ResultadoItens(
-  itens: v.itens.map(_item).toList(),
-  falhas: {for (final f in v.falhas) f.id: _erro(f.erro)},
-);
+ResultadoItens _varios(r.ResultadoItens v) =>
+    ResultadoItens(itens: v.itens.map(_item).toList(), falhas: {for (final f in v.falhas) f.id: _erro(f.erro)});
 
 class _Arquivos implements Arquivos {
   _Arquivos(this._n);
@@ -245,10 +238,8 @@ class _Arquivos implements Arquivos {
       _erros(() => _p.abreArquivo(fonte: fonte, id: id, baixa: baixa));
 
   @override
-  Stream<AvisoPasta> observa(String fonte) => _n._avisos.stream
-      .map((a) => a.pasta)
-      .where((a) => a?.fonte == fonte)
-      .map((a) => AvisoPasta(a!.fonte, a.pasta));
+  Stream<AvisoPasta> observa(String fonte) =>
+      _n._avisos.stream.map((a) => a.pasta).where((a) => a?.fonte == fonte).map((a) => AvisoPasta(a!.fonte, a.pasta));
 }
 
 class _Miniaturas implements Miniaturas {
@@ -260,16 +251,18 @@ class _Miniaturas implements Miniaturas {
   PedidoMiniatura pede(String fonte, String id, {required int lado, int prioridade = 0}) {
     final n = _conta = (_conta + 1) & 0xffffffff;
     final c = Completer<Miniatura?>();
-    _n._p.miniatura(n: n, fonte: fonte, id: id, lado: lado, prioridade: prioridade).then(
-      (m) {
-        if (c.isCompleted) return;
-        c.complete(m == null ? null : Miniatura(bytes: m.bytes, largura: m.largura, altura: m.altura));
-      },
-      // Miniatura é enfeite: falha vira "sem miniatura".
-      onError: (Object _) {
-        if (!c.isCompleted) c.complete(null);
-      },
-    );
+    _n._p
+        .miniatura(n: n, fonte: fonte, id: id, lado: lado, prioridade: prioridade)
+        .then(
+          (m) {
+            if (c.isCompleted) return;
+            c.complete(m == null ? null : Miniatura(bytes: m.bytes, largura: m.largura, altura: m.altura));
+          },
+          // Miniatura é enfeite: falha vira "sem miniatura".
+          onError: (Object _) {
+            if (!c.isCompleted) c.complete(null);
+          },
+        );
     return PedidoMiniatura(c.future, () {
       if (c.isCompleted) return;
       _n._p.cancelaMiniatura(n: n);
@@ -278,85 +271,149 @@ class _Miniaturas implements Miniaturas {
   }
 }
 
-const _ainda = ErroNucleo(CodigoErro.naoSuportado, 'A conexão com o servidor ainda não está pronta.');
+Transferencia _transf(r.Transferencia t) => Transferencia(
+  id: t.id,
+  sentido: SentidoTransferencia.values[t.sentido.index],
+  nome: t.nome,
+  item: t.item,
+  feito: t.feito,
+  total: t.total,
+  estado: EstadoTransferencia.values[t.estado.index],
+  porSegundo: t.porSegundo,
+  erro: t.erro == null ? null : _erro(t.erro!),
+);
 
 class _Transferencias implements Transferencias {
   _Transferencias(this._n);
-  // ignore: unused_field
   final NucleoRust _n;
+  r.Ponte get _p => _n._p;
+
   @override
-  Future<ItemArquivo> envia(String caminho, {String pasta = '', String? nome}) async => throw _ainda;
+  Future<ItemArquivo> envia(String caminho, {String pasta = '', String? nome}) async =>
+      _item(await _erros(() => _p.envia(caminho: caminho, pasta: pasta, nome: nome)));
   @override
-  Future<Transferencia> baixa(String item, {String? destino}) async => throw _ainda;
+  Future<Transferencia> baixa(String item, {String? destino}) async =>
+      _transf(await _erros(() => _p.baixa(item: item, destino: destino)));
   @override
-  Future<List<Transferencia>> lista() async => const [];
+  Future<List<Transferencia>> lista() async => (await _erros(_p.transferencias)).map(_transf).toList();
   @override
-  Stream<Transferencia> observa() => const Stream.empty();
+  Stream<Transferencia> observa() =>
+      _n._avisos.stream.map((a) => a.transferencia).where((t) => t != null).map((t) => _transf(t!));
   @override
-  Future<void> pausa(String id) async => throw _ainda;
+  Future<void> pausa(String id) => _erros(() => _p.pausa(id: id));
   @override
-  Future<void> retoma(String id) async => throw _ainda;
+  Future<void> retoma(String id) => _erros(() => _p.retoma(id: id));
   @override
-  Future<void> cancela(String id) async => throw _ainda;
+  Future<void> cancela(String id) => _erros(() => _p.cancela(id: id));
 }
 
 class _Cache implements CacheArquivos {
   _Cache(this._n);
-  // ignore: unused_field
   final NucleoRust _n;
+
   @override
-  Future<UsoCache> uso() async =>
-      const UsoCache(arquivos: 0, fixados: 0, limite: 0, miniaturas: 0, limiteMiniaturas: 0);
+  Future<UsoCache> uso() async {
+    final u = await _erros(_n._p.usoCache);
+    return UsoCache(
+      arquivos: u.arquivos,
+      fixados: u.fixados,
+      limite: u.limite,
+      miniaturas: u.miniaturas,
+      limiteMiniaturas: u.limiteMiniaturas,
+    );
+  }
+
   @override
-  Future<void> defineLimite({int? arquivos, int? miniaturas}) async => throw _ainda;
+  Future<void> defineLimite({int? arquivos, int? miniaturas}) =>
+      _erros(() => _n._p.defineLimite(arquivos: arquivos, miniaturas: miniaturas));
   @override
-  Future<void> fixa(String item, bool fixado) async => throw _ainda;
+  Future<void> fixa(String item, bool fixado) => _erros(() => _n._p.fixa(item: item, fixado: fixado));
   @override
-  Future<void> limpa() async => throw _ainda;
+  Future<void> limpa() => _erros(_n._p.limpaCache);
 }
+
+EstadoSincronia _estado(r.EstadoSincronia e) => EstadoSincronia(
+  conexao: Conexao.values[e.conexao.index],
+  pendentes: e.pendentes,
+  conflitos: e.conflitos,
+  recusadas: e.recusadas,
+  trabalhando: e.trabalhando,
+  ultimaVez: e.ultimaVez == null ? null : _data(e.ultimaVez!),
+  erro: e.erro == null ? null : _erro(e.erro!),
+);
 
 class _Sincronia implements Sincronia {
   _Sincronia(this._n);
-  // ignore: unused_field
   final NucleoRust _n;
+
   @override
-  EstadoSincronia get agora => const EstadoSincronia();
+  EstadoSincronia get agora => _estado(_n._p.estado());
   @override
-  Stream<EstadoSincronia> observa() => const Stream.empty();
+  Stream<EstadoSincronia> observa() =>
+      _n._avisos.stream.map((a) => a.sincronia).where((e) => e != null).map((e) => _estado(e!));
   @override
-  Future<void> tenta() async {}
+  Future<void> tenta() => _erros(_n._p.tenta);
   @override
-  Future<void> ligaRede(bool ligada) async {}
+  Future<void> ligaRede(bool ligada) => _n._p.ligaRede(ligada: ligada);
   @override
-  Future<List<MudancaPendente>> pendentes() async => const [];
+  Future<List<MudancaPendente>> pendentes() async => [
+    for (final m in await _erros(_n._p.pendentes))
+      MudancaPendente(id: m.id, descricao: m.descricao, em: _data(m.em), tentativas: m.tentativas, erro: m.erro),
+  ];
   @override
-  Future<List<Conflito>> conflitos() async => const [];
+  Future<List<Conflito>> conflitos() async => [
+    for (final c in await _erros(_n._p.conflitos))
+      Conflito(
+        id: c.id,
+        colecao: c.colecao,
+        alvo: c.alvo,
+        nome: c.nome,
+        minha: _mapa(c.minha),
+        doServidor: _mapa(c.doServidor),
+        em: _data(c.em),
+        copia: c.copia,
+      ),
+  ];
   @override
-  Future<void> resolve(String conflito, EscolhaConflito escolha) async => throw _ainda;
+  Future<void> resolve(String conflito, EscolhaConflito escolha) =>
+      _erros(() => _n._p.resolve(conflito: conflito, escolha: r.EscolhaConflito.values[escolha.index]));
 }
+
+Sessao _sessao(r.Sessao s) => Sessao(servidor: s.servidor, usuario: s.usuario, aparelho: s.aparelho);
 
 class _Conta implements Conta {
   _Conta(this._n);
-  // ignore: unused_field
   final NucleoRust _n;
+
   @override
-  Sessao? get sessao => null;
+  Sessao? get sessao {
+    final s = _n._p.sessao();
+    return s == null ? null : _sessao(s);
+  }
+
   @override
-  Stream<Sessao?> observa() => const Stream.empty();
+  Stream<Sessao?> observa() => _n._avisos.stream
+      .map((a) => a.conta)
+      .where((c) => c != null)
+      .map((c) => c!.sessao == null ? null : _sessao(c.sessao!));
+
+  Future<Sessao> _entra(bool nova, String servidor, String usuario, String senha, String aparelho) async => _sessao(
+    await _erros(() => _n._p.entra(nova: nova, servidor: servidor, usuario: usuario, senha: senha, aparelho: aparelho)),
+  );
   @override
   Future<Sessao> entra({
     required String servidor,
     required String usuario,
     required String senha,
     required String aparelho,
-  }) async => throw _ainda;
+  }) => _entra(false, servidor, usuario, senha, aparelho);
   @override
   Future<Sessao> cria({
     required String servidor,
     required String usuario,
     required String senha,
     required String aparelho,
-  }) async => throw _ainda;
+  }) => _entra(true, servidor, usuario, senha, aparelho);
   @override
-  Future<void> sai() async {}
+  Future<void> sai() => _erros(_n._p.sai);
 }

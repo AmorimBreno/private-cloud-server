@@ -112,13 +112,14 @@ class LancamentosState extends State<Lancamentos> with TickerProviderStateMixin 
 
   List<Titulo> _meus() => _ordem((o) => loja.vem(o) && o.avisar);
   List<Titulo> _ordem(bool Function(Titulo) f) {
-    final l = [
-      for (final (i, o) in loja.obras.indexed)
-        if (f(o)) (i, o),
-    ]..sort((a, b) {
-      final d = a.$2.prox!.data.compareTo(b.$2.prox!.data);
-      return d != 0 ? d : a.$1 - b.$1;
-    });
+    final l =
+        [
+          for (final (i, o) in loja.obras.indexed)
+            if (f(o)) (i, o),
+        ]..sort((a, b) {
+          final d = a.$2.prox!.data.compareTo(b.$2.prox!.data);
+          return d != 0 ? d : a.$1 - b.$1;
+        });
     return [for (final (_, o) in l) o];
   }
 
@@ -182,7 +183,9 @@ class LancamentosState extends State<Lancamentos> with TickerProviderStateMixin 
       for (final (i, (o, r)) in v.indexed) {
         if (r == null || para == null) continue;
         _iconesFora.add(o.id);
-        _ar.currentState?.leva(RecolheNoDia(o, de: r, para: para, i: i, n: v.length, aoFim: (_) => _volta(_iconesFora, o.id)));
+        _ar.currentState?.leva(
+          RecolheNoDia(o, de: r, para: para, i: i, n: v.length, aoFim: (_) => _volta(_iconesFora, o.id)),
+        );
       }
       return;
     }
@@ -204,7 +207,9 @@ class LancamentosState extends State<Lancamentos> with TickerProviderStateMixin 
           _volta(_capasFora, o.id);
           continue;
         }
-        _ar.currentState?.leva(SoltaDoDia(o, de: de, para: r, i: i, n: l.length, aoFim: (_) => _volta(_capasFora, o.id)));
+        _ar.currentState?.leva(
+          SoltaDoDia(o, de: de, para: r, i: i, n: l.length, aoFim: (_) => _volta(_capasFora, o.id)),
+        );
       }
     });
   }
@@ -278,62 +283,70 @@ class LancamentosState extends State<Lancamentos> with TickerProviderStateMixin 
       return OverlayPortal(
         controller: _porCima,
         overlayChildBuilder: (_) => Positioned.fill(child: CamadaDoAr(key: _ar)),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              flex: 12,
-              child: Padding(
-                padding: miudo ? const EdgeInsets.fromLTRB(18, 18, 8, 14) : const EdgeInsets.fromLTRB(26, 22, 14, 18),
-                child: _oMes(miudo),
-              ),
-            ),
-            Expanded(
-              flex: 10,
-              child: DecoratedBox(
-                decoration: const BoxDecoration(
-                  color: Color.fromRGBO(22, 24, 29, .035),
-                  border: Border(left: BorderSide(color: Color.fromRGBO(22, 24, 29, .07))),
+        // o foco nasce na janela, para o Esc valer antes de qualquer Tab
+        child: Focus(
+          autofocus: true,
+          skipTraversal: true,
+          includeSemantics: false,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 12,
+                child: Padding(
+                  padding: miudo ? const EdgeInsets.fromLTRB(18, 18, 8, 14) : const EdgeInsets.fromLTRB(26, 22, 14, 18),
+                  child: _oMes(miudo),
                 ),
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _cabeca(miudo),
-                          Expanded(
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                if (_velha case final v?)
-                                  _Apaga(key: ObjectKey(v), aoFim: () => setState(() => _velha = null), child: v),
-                                lista,
-                              ],
+              ),
+              Expanded(
+                flex: 10,
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(
+                    color: Color.fromRGBO(22, 24, 29, .035),
+                    border: Border(left: BorderSide(color: Color.fromRGBO(22, 24, 29, .07))),
+                  ),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _cabeca(miudo),
+                            Expanded(
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  if (_velha case final v?)
+                                    _Apaga(key: ObjectKey(v), aoFim: () => setState(() => _velha = null), child: v),
+                                  lista,
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    Positioned(
-                      right: 20,
-                      top: 22,
-                      child: _Redondo(
-                        rotulo: 'Fechar calendário',
-                        icone: Icones.fechar,
-                        tamanho: 19,
-                        lado: 44,
-                        cor: const Color(0xffffffff),
-                        aceso: const Color(0xffeef0f4),
-                        sombra: const [BoxShadow(color: Color.fromRGBO(30, 34, 50, .12), offset: Offset(0, 2), blurRadius: 8)],
-                        aoTocar: widget.aoFechar,
+                      Positioned(
+                        right: 20,
+                        top: 22,
+                        child: _Redondo(
+                          rotulo: 'Fechar calendário',
+                          icone: Icones.fechar,
+                          tamanho: 19,
+                          lado: 44,
+                          cor: const Color(0xffffffff),
+                          aceso: const Color(0xffeef0f4),
+                          sombra: const [
+                            BoxShadow(color: Color.fromRGBO(30, 34, 50, .12), offset: Offset(0, 2), blurRadius: 8),
+                          ],
+                          aoTocar: widget.aoFechar,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     },
@@ -345,7 +358,14 @@ class LancamentosState extends State<Lancamentos> with TickerProviderStateMixin 
       TextSpan(
         text: '${meses[m.month - 1][0].toUpperCase()}${meses[m.month - 1].substring(1)}',
         children: [
-          TextSpan(text: '  ${m.year}', style: titulo.copyWith(fontWeight: FontWeight.w500, fontVariations: const [FontVariation('wght', 500)], color: Cores.apagado)),
+          TextSpan(
+            text: ' ${m.year}',
+            style: titulo.copyWith(
+              fontWeight: FontWeight.w500,
+              fontVariations: const [FontVariation('wght', 500)],
+              color: Cores.apagado,
+            ),
+          ),
         ],
       ),
       maxLines: 1,
@@ -406,7 +426,12 @@ class LancamentosState extends State<Lancamentos> with TickerProviderStateMixin 
                   child: Center(widthFactor: 1, child: Text('Hoje', style: figtree(14, peso: 600))),
                 ),
               ),
-              _Redondo(rotulo: 'Mês anterior', icone: Icones.esquerda, largura: miudo ? 34 : 40, aoTocar: () => _anda(-1)),
+              _Redondo(
+                rotulo: 'Mês anterior',
+                icone: Icones.esquerda,
+                largura: miudo ? 34 : 40,
+                aoTocar: () => _anda(-1),
+              ),
               _Redondo(rotulo: 'Próximo mês', icone: Icones.direita, largura: miudo ? 34 : 40, aoTocar: () => _anda(1)),
             ],
           ),
@@ -419,7 +444,11 @@ class LancamentosState extends State<Lancamentos> with TickerProviderStateMixin 
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Text(d, textAlign: TextAlign.center, style: figtree(13, peso: 600, cor: Cores.apagado)),
+                    child: Text(
+                      d,
+                      textAlign: TextAlign.center,
+                      style: figtree(13, peso: 600, cor: Cores.apagado),
+                    ),
                   ),
                 ),
             ],
@@ -435,7 +464,7 @@ class LancamentosState extends State<Lancamentos> with TickerProviderStateMixin 
               children: [
                 for (final f in _folhas)
                   IgnorePointer(
-                    key: ValueKey(f.vez),
+                    key: ObjectKey(f),
                     ignoring: f != _folhas.last,
                     child: ExcludeFocus(
                       excluding: f != _folhas.last,
@@ -529,7 +558,14 @@ class _SoDosLados extends CustomClipper<Rect> {
 }
 
 class _Lista extends StatefulWidget {
-  const _Lista({super.key, required this.itens, required this.dia, required this.miudo, required this.doDia, required this.dono});
+  const _Lista({
+    super.key,
+    required this.itens,
+    required this.dia,
+    required this.miudo,
+    required this.doDia,
+    required this.dono,
+  });
   final List<Object> itens;
   final DateTime? dia;
   final bool miudo;
@@ -583,7 +619,11 @@ class _ListaState extends State<_Lista> with SingleTickerProviderStateMixin {
             )
           : Padding(
               padding: const EdgeInsets.fromLTRB(20, 120, 20, 20),
-              child: Text('Nenhum lançamento neste dia.', textAlign: TextAlign.center, style: figtree(15, cor: Cores.apagado)),
+              child: Text(
+                'Nenhum lançamento neste dia.',
+                textAlign: TextAlign.center,
+                style: figtree(15, cor: Cores.apagado),
+              ),
             );
       if (i == null) return w;
       return Movido(
@@ -632,7 +672,7 @@ class _LinhaState extends State<_Linha> {
     final o = widget.o, d = widget.dono, p = o.prox;
     if (p == null) return const SizedBox.shrink();
     final w = widget.miudo ? 42.0 : 50.0;
-    return Clicavel(
+    final abre = Clicavel(
       rotulo: 'Abrir ${o.titulo}',
       raio: 18,
       escala: 1,
@@ -672,7 +712,9 @@ class _LinhaState extends State<_Linha> {
                     o,
                     raio: 7,
                     fonte: 8,
-                    sombra: const [BoxShadow(color: Color.fromRGBO(20, 24, 40, .22), offset: Offset(0, 3), blurRadius: 8)],
+                    sombra: const [
+                      BoxShadow(color: Color.fromRGBO(20, 24, 40, .22), offset: Offset(0, 3), blurRadius: 8),
+                    ],
                   ),
                 ),
               ),
@@ -686,25 +728,35 @@ class _LinhaState extends State<_Linha> {
                 ],
               ),
             ),
-            _Redondo(
-              rotulo: '${o.avisar ? 'Tirar do calendário' : 'Adicionar ao calendário'}: ${o.titulo}',
-              icone: o.avisar ? Icones.fechar : Icones.mais,
-              tamanho: o.avisar ? 16 : 20,
-              cor: o.avisar ? null : Cores.tinta,
-              aceso: o.avisar ? null : const Color(0xff2a2d36),
-              tinta: o.avisar ? Cores.apagado : const Color(0xffffffff),
-              aoTocar: () {
-                if (o.avisar) {
-                  d._paraVoos();
-                  d.loja.avisar(o.id, false);
-                } else {
-                  d.poe(o);
-                }
-              },
-            ),
+            const SizedBox(width: 40),
           ],
         ),
       ),
+    );
+    return Stack(
+      alignment: Alignment.centerRight,
+      children: [
+        abre,
+        Padding(
+          padding: EdgeInsets.only(right: widget.miudo ? 8 : 10),
+          child: _Redondo(
+            rotulo: '${o.avisar ? 'Tirar do calendário' : 'Adicionar ao calendário'}: ${o.titulo}',
+            icone: o.avisar ? Icones.fechar : Icones.mais,
+            tamanho: o.avisar ? 16 : 20,
+            cor: o.avisar ? null : Cores.tinta,
+            aceso: o.avisar ? null : const Color(0xff2a2d36),
+            tinta: o.avisar ? Cores.apagado : const Color(0xffffffff),
+            aoTocar: () {
+              if (o.avisar) {
+                d._paraVoos();
+                d.loja.avisar(o.id, false);
+              } else {
+                d.poe(o);
+              }
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -741,7 +793,9 @@ class _Redondo extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(99),
-        color: c.apontado ? (aceso ?? const Color.fromRGBO(22, 24, 29, .07)) : (cor ?? const Color.fromRGBO(22, 24, 29, 0)),
+        color: c.apontado
+            ? (aceso ?? const Color.fromRGBO(22, 24, 29, .07))
+            : (cor ?? const Color.fromRGBO(22, 24, 29, 0)),
         boxShadow: sombra,
       ),
       child: Icone(icone, tamanho: tamanho, traco: 2, cor: tinta),
@@ -794,7 +848,9 @@ class _Apaga extends StatefulWidget {
 }
 
 class _ApagaState extends State<_Apaga> with SingleTickerProviderStateMixin {
-  late final _t = TransicoesCss(this, [Transicao(duracao: 110, curva: curvaEase)], aoParar: () => mounted ? widget.aoFim() : null);
+  late final _t = TransicoesCss(this, [
+    Transicao(duracao: 110, curva: curvaEase),
+  ], aoParar: () => mounted ? widget.aoFim() : null);
   @override
   void initState() {
     super.initState();
@@ -810,7 +866,9 @@ class _ApagaState extends State<_Apaga> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: ExcludeSemantics(
-      child: ExcludeFocus(child: Movido(repinta: _t, opacidade: () => 1 - _t[0], child: widget.child)),
+      child: ExcludeFocus(
+        child: Movido(repinta: _t, opacidade: () => 1 - _t[0], child: widget.child),
+      ),
     ),
   );
 }

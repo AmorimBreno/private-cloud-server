@@ -136,6 +136,7 @@ class PintaCapa extends CustomPainter {
       _larg = old._larg;
     } else {
       old._texto?.dispose();
+      old._texto = null;
     }
     return !igual || old.sombra != sombra;
   }

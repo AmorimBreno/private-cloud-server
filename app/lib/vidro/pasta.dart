@@ -264,7 +264,7 @@ void _frente(Canvas c, PelePasta p, ui.Image vidro) {
 /// O vidro fosco é um desfoque de uma cena parada, então é calculado uma vez.
 /// Uma pasta em repouso é uma imagem só; o desfoque nunca roda por quadro.
 class CachePastas {
-  CachePastas({this.limite = 96});
+  CachePastas({this.limite = 48});
   static final CachePastas instancia = CachePastas();
   final int limite;
   final LinkedHashMap<(PelePasta, double), _Pronta> _itens = LinkedHashMap();

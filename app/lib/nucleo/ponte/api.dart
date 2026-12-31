@@ -29,6 +29,8 @@ abstract class Ponte implements RustOpaqueInterface {
 
   Future<void> apagaDocumento({required String colecao, required String id});
 
+  Future<Transferencia> baixa({required String item, String? destino});
+
   Future<List<ItemArquivo>> buscaArquivos({
     required String fonte,
     required String texto,
@@ -42,7 +44,11 @@ abstract class Ponte implements RustOpaqueInterface {
     required int limite,
   });
 
+  Future<void> cancela({required String id});
+
   void cancelaMiniatura({required int n});
+
+  Future<List<Conflito>> conflitos();
 
   Future<ResultadoItens> copiaItens({
     required String fonte,
@@ -57,6 +63,11 @@ abstract class Ponte implements RustOpaqueInterface {
     String? estilo,
   });
 
+  Future<void> defineLimite({
+    PlatformInt64? arquivos,
+    PlatformInt64? miniaturas,
+  });
+
   Future<Documento?> documento({required String colecao, required String id});
 
   Future<List<Documento>> documentos({
@@ -65,13 +76,31 @@ abstract class Ponte implements RustOpaqueInterface {
     String? depoisDe,
   });
 
+  Future<Sessao> entra({
+    required bool nova,
+    required String servidor,
+    required String usuario,
+    required String senha,
+    required String aparelho,
+  });
+
+  Future<ItemArquivo> envia({
+    required String caminho,
+    required String pasta,
+    String? nome,
+  });
+
   Stream<AvisoPonte> escuta();
 
   Future<Espaco> espaco({required String fonte});
 
   Future<void> esqueceFonte({required String fonte});
 
+  EstadoSincronia estado();
+
   Future<void> fecha();
+
+  Future<void> fixa({required String item, required bool fixado});
 
   Future<List<Fonte>> fontes();
 
@@ -82,6 +111,10 @@ abstract class Ponte implements RustOpaqueInterface {
   });
 
   Future<ItemArquivo> item({required String fonte, required String id});
+
+  Future<void> ligaRede({required bool ligada});
+
+  Future<void> limpaCache();
 
   Future<PaginaArquivos> lista({
     required String fonte,
@@ -119,6 +152,10 @@ abstract class Ponte implements RustOpaqueInterface {
     required List<String> ids,
   });
 
+  Future<void> pausa({required String id});
+
+  Future<List<MudancaPendente>> pendentes();
+
   Future<ItemArquivo> renomeia({
     required String fonte,
     required String id,
@@ -127,5 +164,22 @@ abstract class Ponte implements RustOpaqueInterface {
 
   Future<void> renova({required String fonte, required String pasta});
 
+  Future<void> resolve({
+    required String conflito,
+    required EscolhaConflito escolha,
+  });
+
+  Future<void> retoma({required String id});
+
+  Future<void> sai();
+
+  Sessao? sessao();
+
+  Future<void> tenta();
+
+  Future<List<Transferencia>> transferencias();
+
   Future<List<ItemArquivo>> trilha({required String fonte, required String id});
+
+  Future<UsoCache> usoCache();
 }

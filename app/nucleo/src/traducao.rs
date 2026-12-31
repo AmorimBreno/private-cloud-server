@@ -367,11 +367,19 @@ pub fn junta(c: &Connection, entidade: &str, antes: &Campos, deles: &Campos, cor
     }
     let mut novo = corpo.clone();
     aplica(c, entidade, &mudaram, &mut novo)?;
-    // Extras: o que só o outro lado mudou entra; o resto fica como está aqui.
+    // Extras: o que só o outro lado mudou entra; mudado dos dois, vale a mesma escolha.
     let (ea, ed) = (extras_de(antes, casa), extras_de(deles, casa));
     for (k, v) in &ed {
         let base = ea.get(k).unwrap_or(&Value::Null);
-        if !igual(base, v) && igual(base, corpo.get(k).unwrap_or(&Value::Null)) {
+        let meu = corpo.get(k).unwrap_or(&Value::Null);
+        if igual(base, v) || igual(meu, v) {
+            continue;
+        }
+        let os_dois = !igual(base, meu);
+        if os_dois {
+            conflitos.push(k.clone());
+        }
+        if !os_dois || !minha {
             novo.insert(k.clone(), v.clone());
         }
     }
