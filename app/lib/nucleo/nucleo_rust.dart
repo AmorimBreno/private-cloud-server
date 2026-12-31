@@ -321,7 +321,8 @@ class _Cache implements CacheArquivos {
   Future<UsoCache> uso() async {
     final u = await _erros(_n._p.usoCache);
     return UsoCache(
-      arquivos: u.arquivos,
+      // o Rust conta os fixados junto
+      arquivos: u.arquivos - u.fixados,
       fixados: u.fixados,
       limite: u.limite,
       miniaturas: u.miniaturas,
@@ -334,6 +335,10 @@ class _Cache implements CacheArquivos {
       _erros(() => _n._p.defineLimite(arquivos: arquivos, miniaturas: miniaturas));
   @override
   Future<void> fixa(String item, bool fixado) => _erros(() => _n._p.fixa(item: item, fixado: fixado));
+
+  // TODO(nucleo): o Rust ainda não lista os fixados nem fixa pastas.
+  @override
+  Future<List<ItemArquivo>> fixados() async => const [];
   @override
   Future<void> limpa() => _erros(_n._p.limpaCache);
 }
