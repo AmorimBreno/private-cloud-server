@@ -3,8 +3,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../comum/cores.dart';
 import '../comum/icones.dart';
-import '../comum/tipo.dart';
+
 import '../movimento/transicao.dart';
 import 'css.dart';
 import 'secao.dart';
@@ -63,7 +64,11 @@ class Vidro extends StatelessWidget {
           filter: filtro(o),
           child: ColoredBox(
             color: com(fundo),
-            child: Opacity(opacity: o, child: child),
+            child: Opacity(
+              opacity: o,
+              alwaysIncludeSemantics: true,
+              child: child,
+            ),
           ),
         ),
       ),
@@ -197,6 +202,7 @@ class _MenuCascataState extends State<MenuCascata>
           : trecho(t, 260, atraso: p.entra, curva: curvaPadrao);
       return Opacity(
         opacity: v,
+        alwaysIncludeSemantics: true,
         child: Transform(
           alignment: Alignment.center,
           transform: Matrix4.translationValues(0, -10 * (1 - v), 0)
@@ -298,9 +304,10 @@ class MenuOpcoes extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: Text(
+                          child: Linha(
                             o.rotulo,
-                            style: figtree(13, peso: o.marcada ? 700 : 500),
+                            tamanho: 13,
+                            peso: o.marcada ? 700 : 500,
                           ),
                         ),
                       ),
@@ -342,7 +349,8 @@ class MenuNovo extends StatelessWidget {
         linha = 0;
         return SizedBox(
           width: 300,
-          child: Padding(
+          child: SingleChildScrollView(
+            primary: false,
             padding: const EdgeInsets.all(11),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -358,17 +366,19 @@ class MenuNovo extends StatelessWidget {
                     ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(6, 4, 6, 2),
-                    child: Text(
+                    child: Linha(
                       s.nome,
-                      style: figtree(
-                        13,
-                        peso: 600,
-                        cor: const Color(0xff575d69),
-                      ),
+                      tamanho: 13,
+                      peso: 600,
+                      cor: Cores.apagado,
                     ),
                   ),
                   for (var k = 0; k < s.acoesNovo.length; k += 3)
-                    _linha(entra, s.acoesNovo.skip(k).take(3).toList(), linha++),
+                    _linha(
+                      entra,
+                      s.acoesNovo.skip(k).take(3).toList(),
+                      linha++,
+                    ),
                 ],
               ],
             ),
@@ -422,7 +432,7 @@ class _BotaoNovo extends StatelessWidget {
         spacing: 7,
         children: [
           _Pula(sobre: sobre, child: Icone(acao.icone, tamanho: 26)),
-          Text(acao.rotulo, maxLines: 1, style: figtree(13, peso: 600)),
+          Linha(acao.rotulo, tamanho: 13, peso: 600),
         ],
       ),
     ),

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../comum/cores.dart';
@@ -105,11 +106,7 @@ class _Miolo extends StatelessWidget {
             final p = mistura(recuo, 9, r.largura.value);
             return Stack(
               children: [
-                Positioned(
-                  left: p,
-                  top: 7,
-                  child: Icone(icone, tamanho: 22),
-                ),
+                Positioned(left: p, top: 7, child: Icone(icone, tamanho: 22)),
                 Positioned(
                   left: p + 32,
                   right: mistura(12, 9, r.largura.value) + sobra,
@@ -173,11 +170,8 @@ class ItensSecoes extends StatelessWidget {
                 marcado: s == controle.secao,
                 aoPousar: () => controle.prepara(s),
                 aoTocar: () => controle.tocaItem(s),
-                filho: (_, _) => _Miolo(
-                  icone: s.icone,
-                  nome: s.nome,
-                  sobra: 20,
-                ),
+                filho: (_, _) =>
+                    _Miolo(icone: s.icone, nome: s.nome, sobra: 20),
               ),
             ),
         ],
@@ -483,10 +477,7 @@ class _DaSecao extends StatelessWidget {
       if (l == null) return const SliverToBoxAdapter();
       return secao.lateralRola
           ? SliverFillRemaining(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: l,
-              ),
+              child: Padding(padding: const EdgeInsets.only(top: 2), child: l),
             )
           : SliverPadding(
               padding: const EdgeInsets.only(top: 2),

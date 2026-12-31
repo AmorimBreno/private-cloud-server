@@ -1,7 +1,10 @@
+// A API nova (nativeapi) ainda não foi provada na máquina do dono; a antiga é a
+// ponte mantida pelo próprio pacote.
+// ignore_for_file: deprecated_member_use
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
-import 'package:window_manager/window_manager.dart';
+import 'package:window_manager/legacy.dart';
 
 /// O que a barra do topo pede ao sistema. Avisa quando maximiza ou restaura.
 abstract class Janela implements Listenable {

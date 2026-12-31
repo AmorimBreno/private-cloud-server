@@ -73,7 +73,9 @@ abstract final class IconesCasca {
     largura: 24,
     altura: 24,
     espessura: 1.7,
-    formas: [Forma('M6.6 6.6l10.800 10.800M17.4 6.6l-10.800 10.800', tracado: _a)],
+    formas: [
+      Forma('M6.6 6.6l10.800 10.800M17.4 6.6l-10.800 10.800', tracado: _a),
+    ],
   );
   static const maximizar = DadoIcone(
     nome: 'maximizar',

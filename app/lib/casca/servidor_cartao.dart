@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import '../comum/cores.dart';
 import '../comum/icones.dart';
-import '../movimento/transicao.dart';
 import 'css.dart';
 import 'desenho.dart';
 import 'lateral.dart';
@@ -74,10 +73,7 @@ class _Gavetas extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 56);
     RRect caixa(double x, double y, double w, double h, double r) =>
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, y, w, h),
-          Radius.circular(r),
-        );
+        RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, h), Radius.circular(r));
     final fio = Paint()..style = PaintingStyle.stroke;
     for (final y in const [5.0, 30.0]) {
       canvas.drawRRect(
@@ -109,9 +105,7 @@ class _Gavetas extends CustomPainter {
               : _corDisco(e.ocupado),
       );
       canvas.drawRRect(
-        forte
-            ? caixa(26, y + 8, 18, 5, 2.5)
-            : caixa(26, y + 8.5, 19, 4, 2),
+        forte ? caixa(26, y + 8, 18, 5, 2.5) : caixa(26, y + 8.5, 19, 4, 2),
         Paint()..color = Color.fromRGBO(22, 24, 29, forte ? .14 : .12),
       );
     }
@@ -446,6 +440,7 @@ class _PainelServidorState extends State<PainelServidor>
   Widget _disco(EstadoServidor e) {
     final c = e.casas(45);
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
@@ -474,11 +469,7 @@ class _PainelServidorState extends State<PainelServidor>
                     height: 48,
                     child: CustomPaint(painter: _GavetasComSombra(e)),
                   ),
-                  Positioned(
-                    right: -4,
-                    top: 0,
-                    child: _Selo(e, grande: true),
-                  ),
+                  Positioned(right: -4, top: 0, child: _Selo(e, grande: true)),
                 ],
               ),
             ),
@@ -545,6 +536,7 @@ class _PainelServidorState extends State<PainelServidor>
         _icone(fatia, 36),
         Expanded(child: Linha(nome, tamanho: 12, peso: 800, espaco: .08)),
         Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
           spacing: 1,
           children: [
@@ -557,7 +549,9 @@ class _PainelServidorState extends State<PainelServidor>
     String conta(int n, String um, String varios) =>
         '${EstadoServidor.milhar(n)} ${n == 1 ? um : varios}';
     const risco = BoxDecoration(
-      border: Border(bottom: BorderSide(color: Color.fromRGBO(22, 24, 29, .08))),
+      border: Border(
+        bottom: BorderSide(color: Color.fromRGBO(22, 24, 29, .08)),
+      ),
     );
     final tipos = [
       (Icones.manga, e.mangas, 'Mangás'),
@@ -566,6 +560,7 @@ class _PainelServidorState extends State<PainelServidor>
       (Icones.serie, e.series, 'Séries'),
     ];
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Container(
           height: 59,
@@ -587,8 +582,9 @@ class _PainelServidorState extends State<PainelServidor>
             conta(e.anotacoes, 'nota', 'notas'),
           ),
         ),
-        SizedBox(
-          height: 58,
+        Container(
+          height: 57,
+          padding: const EdgeInsets.only(top: 11, bottom: 10),
           child: linha(
             2,
             'ENTRETENIMENTO',
@@ -618,11 +614,7 @@ class _PainelServidorState extends State<PainelServidor>
                     spacing: 3,
                     children: [
                       Icone(icone, tamanho: 18),
-                      Linha(
-                        EstadoServidor.milhar(n),
-                        tamanho: 15,
-                        peso: 800,
-                      ),
+                      Linha(EstadoServidor.milhar(n), tamanho: 15, peso: 800),
                       Linha(nome, tamanho: 11, cor: Cores.apagado),
                     ],
                   ),
@@ -731,9 +723,8 @@ class _BrilhoState extends State<_Brilho> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-    painter: _PintorBrilho(widget.cor, _c),
-  );
+  Widget build(BuildContext context) =>
+      CustomPaint(painter: _PintorBrilho(widget.cor, _c));
 }
 
 class _PintorBrilho extends CustomPainter {
@@ -757,15 +748,14 @@ class _PintorBrilho extends CustomPainter {
       const Rect.fromLTRB(-2, -2, 2, 2),
       Paint()
         ..shader = RadialGradient(
-          colors: [
-            for (final q in _queda) cor.withValues(alpha: a * q),
-          ],
+          colors: [for (final q in _queda) cor.withValues(alpha: a * q)],
         ).createShader(Rect.fromCircle(center: Offset.zero, radius: 1.45)),
     );
   }
 
   static final _queda = [
-    for (var i = 0; i <= 8; i++) .72 * math.exp(-math.pow(i / 8 * 1.45, 2) * 2.6),
+    for (var i = 0; i <= 8; i++)
+      .72 * math.exp(-math.pow(i / 8 * 1.45, 2) * 2.6),
   ];
 
   @override

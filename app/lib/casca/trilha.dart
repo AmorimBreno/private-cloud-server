@@ -67,9 +67,7 @@ class _Fim {
 
 class _Item {
   _Item(this.nome) {
-    letras = nome == null
-        ? const []
-        : nome!.characters.toList(growable: false);
+    letras = nome == null ? const [] : nome!.characters.toList(growable: false);
     L = [for (final _ in letras) _Letra()];
     if (nome != null) {
       w5 = _mede(500);
@@ -94,7 +92,10 @@ class _Item {
 
   List<double> _mede(double peso) {
     final p = TextPainter(
-      text: TextSpan(text: nome, style: figtree(_em * 8, peso: peso)),
+      text: TextSpan(
+        text: nome,
+        style: figtree(_em * 8, peso: peso),
+      ),
       textDirection: TextDirection.ltr,
     )..layout();
     final r = [0.0];
@@ -104,10 +105,7 @@ class _Item {
       r.add(
         i == nome!.length
             ? p.width / 8
-            : p
-                      .getOffsetForCaret(TextPosition(offset: i), Rect.zero)
-                      .dx /
-                  8,
+            : p.getOffsetForCaret(TextPosition(offset: i), Rect.zero).dx / 8,
       );
     }
     p.dispose();
@@ -379,7 +377,8 @@ class _Motor extends ChangeNotifier {
         continue;
       }
       final X = [
-        for (var j = 0; j < it.w5.length; j++) mistura(it.w5[j], it.w7[j], it.b),
+        for (var j = 0; j < it.w5.length; j++)
+          mistura(it.w5[j], it.w7[j], it.b),
       ];
       final w = it.largura = X.last;
       final antes = itens[i - 1];
@@ -394,11 +393,8 @@ class _Motor extends ChangeNotifier {
         final wj = X[j + 1] - X[j];
         var px = X[j], s = 1.0, o = 1.0, st = 1.0;
         if (it.idade < 400) {
-          final u =
-              ((it.idade - (n - 1 - j) * math.min(7.0, 46 / n)) / _sai).clamp(
-                0.0,
-                1.0,
-              );
+          final u = ((it.idade - (n - 1 - j) * math.min(7.0, 46 / n)) / _sai)
+              .clamp(0.0, 1.0);
           final e = 1 - math.pow(1 - u, 2.6).toDouble();
           px = mistura(m - wj / 2, X[j], e);
           s = mistura(.3, 1, _macio(u * 1.9));
@@ -627,7 +623,7 @@ class _PintorTrilha extends CustomPainter {
     canvas.restore();
     if (borra) {
       final a = math.min(22.0, rola) / size.width;
-      final b = 1 - (passa ? 22 / size.width : 0);
+      final b = passa ? 1 - 22 / size.width : 1.0;
       canvas
         ..drawRect(
           Offset.zero & size,

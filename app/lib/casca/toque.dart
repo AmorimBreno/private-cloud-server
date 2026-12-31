@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../comum/cores.dart';
+import '../comum/dica.dart';
 import '../comum/tipo.dart';
 import 'css.dart';
 
@@ -138,6 +139,7 @@ class _BotaoCascaState extends State<BotaoCasca> with TickerProviderStateMixin {
   }
 
   void _pousa(bool s) {
+    if (s == _sobre) return;
     if (s) widget.aoPousar?.call();
     setState(() => _sobre = s);
     _luz.vai(
@@ -148,11 +150,8 @@ class _BotaoCascaState extends State<BotaoCasca> with TickerProviderStateMixin {
     );
   }
 
-  void _aperta(bool a) => _escala.vai(
-    a ? widget.afunda : 1,
-    ms: 120,
-    pula: semMovimento(context),
-  );
+  void _aperta(bool a) =>
+      _escala.vai(a ? widget.afunda : 1, ms: 120, pula: semMovimento(context));
 
   @override
   Widget build(BuildContext context) {
@@ -164,8 +163,7 @@ class _BotaoCascaState extends State<BotaoCasca> with TickerProviderStateMixin {
         return Transform.scale(
           scale: _escala.value,
           child: CustomPaint(
-            painter:
-                widget.caixa?.call(cor) ?? _PintorLiso(cor, widget.raio),
+            painter: widget.caixa?.call(cor) ?? _PintorLiso(cor, widget.raio),
             foregroundPainter: _foco ? _PintorFoco(widget.raio) : null,
             child: filho,
           ),
@@ -173,7 +171,7 @@ class _BotaoCascaState extends State<BotaoCasca> with TickerProviderStateMixin {
       },
       child: widget.filho(context, _sobre && ligado),
     );
-    if (widget.dica) corpo = Dica(texto: widget.rotulo, child: corpo);
+    if (widget.dica) corpo = Dica(widget.rotulo, child: corpo);
     return Semantics(
       container: true,
       button: true,
@@ -187,7 +185,6 @@ class _BotaoCascaState extends State<BotaoCasca> with TickerProviderStateMixin {
       child: FocusableActionDetector(
         enabled: ligado,
         mouseCursor: SystemMouseCursors.basic,
-        onShowHoverHighlight: _pousa,
         onShowFocusHighlight: (f) => setState(() => _foco = f),
         actions: {
           ActivateIntent: CallbackAction<ActivateIntent>(
@@ -197,13 +194,17 @@ class _BotaoCascaState extends State<BotaoCasca> with TickerProviderStateMixin {
             onInvoke: (_) => widget.aoTocar?.call(),
           ),
         },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: ligado ? (_) => _aperta(true) : null,
-          onTapUp: ligado ? (_) => _aperta(false) : null,
-          onTapCancel: ligado ? () => _aperta(false) : null,
-          onTap: widget.aoTocar,
-          child: corpo,
+        child: MouseRegion(
+          onEnter: ligado ? (_) => _pousa(true) : null,
+          onExit: (_) => _pousa(false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: ligado ? (_) => _aperta(true) : null,
+            onTapUp: ligado ? (_) => _aperta(false) : null,
+            onTapCancel: ligado ? () => _aperta(false) : null,
+            onTap: widget.aoTocar,
+            child: corpo,
+          ),
         ),
       ),
     );
@@ -244,38 +245,6 @@ class _PintorFoco extends CustomPainter {
   );
   @override
   bool shouldRepaint(_PintorFoco v) => v.raio != raio;
-}
-
-/// O `title` do navegador: o nome do botão, depois de um tempo parado em cima.
-class Dica extends StatelessWidget {
-  const Dica({super.key, required this.texto, required this.child});
-  final String texto;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => RawTooltip(
-    semanticsTooltip: null,
-    hoverDelay: const Duration(milliseconds: 700),
-    enableFeedback: false,
-    ignorePointer: true,
-    triggerMode: TooltipTriggerMode.longPress,
-    tooltipBuilder: (_, a) => FadeTransition(
-      opacity: a,
-      child: CustomPaint(
-        painter: const PintorCaixa(
-          raio: 8,
-          fundo: Color(0xf5ffffff),
-          fio: Color(0x00000000),
-          sombra: Color.fromRGBO(30, 34, 50, .22),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-          child: Text(texto, style: figtree(12, peso: 500)),
-        ),
-      ),
-    ),
-    child: child,
-  );
 }
 
 /// Texto de uma linha com a altura inteira que o navegador dá a ela: ele

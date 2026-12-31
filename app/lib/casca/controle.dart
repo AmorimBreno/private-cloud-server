@@ -14,7 +14,8 @@ class Passo {
   final String nome;
 
   @override
-  bool operator ==(Object o) => o is Passo && o.id == id && o.nome == nome;
+  bool operator ==(Object other) =>
+      other is Passo && other.id == id && other.nome == nome;
   @override
   int get hashCode => Object.hash(id, nome);
 }
