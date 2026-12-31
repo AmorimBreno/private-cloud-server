@@ -16,12 +16,28 @@ export '../casca/apoio.dart' show carregaFonte;
 
 final hoje = DateTime(2026, 12, 14, 11);
 
+/// Núcleo falso que abre arquivos de verdade quando o teste os cria.
+class NucleoComArquivos extends NucleoFalso {
+  final caminhos = <String, String>{};
+  @override
+  // ignore: overridden_fields
+  late final ArquivosFalsos arquivos = _Reais(this);
+}
+
+class _Reais extends ArquivosFalsos {
+  _Reais(this.n) : super(n);
+  final NucleoComArquivos n;
+  @override
+  Future<String> abre(String fonte, String id, {bool baixa = false}) async =>
+      n.caminhos[id] ?? await super.abre(fonte, id, baixa: baixa);
+}
+
 /// O app de verdade em volta da seção: moldura, núcleo falso e exemplos.
 class Mesa {
   Mesa(this.t, {List<ItemArquivo>? itens}) : itens = itens ?? exemplos(hoje);
   final WidgetTester t;
   final List<ItemArquivo> itens;
-  final nucleo = NucleoFalso();
+  final nucleo = NucleoComArquivos();
   late final loja = LojaArquivos(nucleo, agora: () => hoje);
   late final secao = SecaoArquivos(loja, escolheArquivos: () async => escolhidos);
   late final casca = ControleCasca(secoes: [secao], servidor: ValueNotifier(servidorExemplo));

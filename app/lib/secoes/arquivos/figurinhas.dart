@@ -160,11 +160,13 @@ class _FigurinhaColadaState extends State<FigurinhaColada> with TickerProviderSt
                     final t = (_entra.value * 620 / 500).clamp(0.0, 1.0);
                     return t == 1 ? null : _cola(t, topo);
                   },
-                  child: RawImage(
-                    image: ArteArquivos.figurinha(f.nome),
-                    width: 64,
-                    height: 64,
-                    filterQuality: FilterQuality.medium,
+                  child: RepaintBoundary(
+                    child: RawImage(
+                      image: ArteArquivos.figurinha(f.nome),
+                      width: 64,
+                      height: 64,
+                      filterQuality: FilterQuality.medium,
+                    ),
                   ),
                 ),
                 Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _Anel(_entra)))),
@@ -238,9 +240,12 @@ class Vaga extends StatelessWidget {
         final e = _trecho(_ciclo(relogio.value, 1.2), const [(0, 1), (.7, 1), (.8, 1.07), (1, 1)], curvaEase);
         return e == 1 ? null : matrizCss(sx: e, centro: s.center(Offset.zero));
       },
-      child: Transform.rotate(
-        angle: giro * math.pi / 180,
-        child: const CustomPaint(size: Size(64, 64), painter: _Tracejado()),
+      // O limite faz a opacidade virar camada já dentro da escala do palco.
+      child: RepaintBoundary(
+        child: Transform.rotate(
+          angle: giro * math.pi / 180,
+          child: const CustomPaint(size: Size(64, 64), painter: _Tracejado()),
+        ),
       ),
     ),
   );

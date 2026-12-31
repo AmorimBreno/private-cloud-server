@@ -59,8 +59,11 @@ class Rodape extends StatelessWidget {
     final conta = x.length == 1 ? '1 item selecionado' : '${x.length} itens selecionados';
     return [
       Text(total == 0 || x.every((i) => i.ehPasta) ? conta : '$conta · ${tamanho(total)}'),
-      const Spacer(),
-      if (x.length == 1 && !x.first.ehPasta) const ExcludeSemantics(child: _TeclaVer()),
+      if (x.length == 1 && !x.first.ehPasta)
+        const Padding(
+          padding: EdgeInsets.only(left: 22),
+          child: ExcludeSemantics(child: _TeclaVer()),
+        ),
     ];
   }
 }
@@ -70,7 +73,7 @@ class _TeclaVer extends StatelessWidget {
   const _TeclaVer();
   @override
   Widget build(BuildContext context) => const Row(
-    spacing: 8,
+    spacing: 6,
     children: [
       CustomPaint(
         painter: _Tecla(),
