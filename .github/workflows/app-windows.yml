@@ -35,13 +35,17 @@ jobs:
           workspaces: app/nucleo
       - run: flutter pub get
       - name: Compilar o app
-        run: flutter build windows --release
+        # A mesma versão do instalador: é a que o app compara com a do servidor.
+        run: flutter build windows --release --dart-define=VERSAO=0.1.${{ github.run_number }}
       - name: Abrir com os dados de mostra e fotografar
         shell: pwsh
         run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Argumentos '--mostra' -Saida build/prova/mostra -Cliques 'entretenimento,90,237','assistir,90,430','estante,90,299','livro,420,240','calendario,90,243'
-      - name: Abrir o app e fotografar
+      - name: Abrir na tela de entrar e fotografar
         shell: pwsh
-        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Saida build/prova/real -Cliques 'entretenimento,90,237','calendario,90,243','arquivos,90,129'
+        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Saida build/prova/entrar
+      - name: Abrir uma pasta do PC, com o núcleo de verdade, e fotografar
+        shell: pwsh
+        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Argumentos "--pasta=$PWD" -Saida build/prova/real -Cliques 'entretenimento,90,237','calendario,90,243','arquivos,90,129'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
