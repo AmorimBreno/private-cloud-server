@@ -38,10 +38,10 @@ jobs:
         run: flutter build windows --release
       - name: Abrir com os dados de mostra e fotografar
         shell: pwsh
-        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Argumentos '--mostra' -Saida build/prova/mostra -Cliques 'entretenimento,90,199','assistir,90,354','estante,90,261','livro,420,240','calendario,90,205'
+        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Argumentos '--mostra' -Saida build/prova/mostra -Cliques 'entretenimento,90,237','assistir,90,430','estante,90,299','livro,420,240','calendario,90,243'
       - name: Abrir o app e fotografar
         shell: pwsh
-        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Saida build/prova/real -Cliques 'entretenimento,90,199','calendario,90,205','arquivos,90,129'
+        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Saida build/prova/real -Cliques 'entretenimento,90,237','calendario,90,243','arquivos,90,129'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
