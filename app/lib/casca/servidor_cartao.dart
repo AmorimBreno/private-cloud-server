@@ -346,33 +346,7 @@ class PainelServidor extends StatelessWidget {
         Row(
           spacing: 12,
           children: [
-            SizedBox(
-              width: 58,
-              height: 62,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned(
-                    left: -1,
-                    bottom: -4,
-                    width: 60,
-                    height: 26,
-                    child: _Brilho(
-                      cor: _corDisco(e.ocupado),
-                      pulsa: e.ocupado >= 90,
-                    ),
-                  ),
-                  Positioned(
-                    left: 2,
-                    top: 10,
-                    width: 48,
-                    height: 48,
-                    child: CustomPaint(painter: _GavetasComSombra(e)),
-                  ),
-                  Positioned(right: -4, top: 0, child: _Selo(e, grande: true)),
-                ],
-              ),
-            ),
+            DesenhoServidor(e),
             Linha(
               e.conectado ? 'Conectado' : 'Não conectado',
               tamanho: 13,
@@ -525,6 +499,38 @@ class PainelServidor extends StatelessWidget {
       ],
     );
   }
+}
+
+/// As gavetas com o brilho e o selo do sinal, 58 x 62.
+class DesenhoServidor extends StatelessWidget {
+  const DesenhoServidor(this.e, {super.key});
+  final EstadoServidor e;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 58,
+    height: 62,
+    child: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          left: -1,
+          bottom: -4,
+          width: 60,
+          height: 26,
+          child: _Brilho(cor: _corDisco(e.ocupado), pulsa: e.ocupado >= 90),
+        ),
+        Positioned(
+          left: 2,
+          top: 10,
+          width: 48,
+          height: 48,
+          child: CustomPaint(painter: _GavetasComSombra(e)),
+        ),
+        Positioned(right: -4, top: 0, child: _Selo(e, grande: true)),
+      ],
+    ),
+  );
 }
 
 class _GavetasComSombra extends CustomPainter {
