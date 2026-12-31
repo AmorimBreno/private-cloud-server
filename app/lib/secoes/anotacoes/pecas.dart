@@ -20,12 +20,18 @@ Color tinta(double a) => Color.fromRGBO(22, 24, 29, a);
 Color mistura(Color c, double p, Color base) => Color.lerp(base, c, p)!;
 Color corNota(String? k) => coresNota[k] ?? coresNota['azul']!;
 
+typedef PdfDaNota = ({String nome, List<String> paginas, List<double> proporcoes});
+
 /// O que as Anotações pedem ao resto do app. O que faltar some da tela.
 class ApoioNotas {
-  const ApoioNotas({this.escolheImagem, this.abreLink, this.imagem, this.fotos});
+  const ApoioNotas({this.escolheImagem, this.escolhePdf, this.abreLink, this.imagem, this.fotos});
 
   /// Abre o seletor de imagem do sistema e devolve a referência a guardar.
   final Future<String?> Function()? escolheImagem;
+
+  /// Escolhe um PDF e devolve o nome e cada página como imagem guardada, com a
+  /// altura dividida pela largura.
+  final Future<PdfDaNota?> Function()? escolhePdf;
 
   /// Abre um endereço (`https:`, `mailto:`, `tel:`) fora do app.
   final void Function(String endereco)? abreLink;
@@ -39,15 +45,19 @@ class ApoioNotas {
 
 /// A loja e o apoio, para todo mundo dentro da página.
 class Notas extends InheritedWidget {
-  const Notas({super.key, required this.loja, this.apoio = const ApoioNotas(), required this.avisa, required super.child});
+  const Notas({super.key, required this.loja, this.apoio = const ApoioNotas(), required this.avisa, this.cobre, required super.child});
   final LojaAnotacoes loja;
   final ApoioNotas apoio;
+
+  /// Põe uma tela por cima da seção inteira (quadro, PDF). Ela recebe como
+  /// se fechar.
+  final void Function(Widget Function(BuildContext c, VoidCallback fecha) tela)? cobre;
 
   /// Mostra um recado curto embaixo; com `desfaz`, dá para voltar atrás.
   final void Function(String texto, [VoidCallback? desfaz]) avisa;
 
   static Notas de(BuildContext c) => c.getInheritedWidgetOfExactType<Notas>()!;
-  Notas com(Widget child) => Notas(loja: loja, apoio: apoio, avisa: avisa, child: child);
+  Notas com(Widget child) => Notas(loja: loja, apoio: apoio, avisa: avisa, cobre: cobre, child: child);
 
   @override
   bool updateShouldNotify(Notas old) => false;

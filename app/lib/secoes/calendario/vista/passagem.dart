@@ -289,8 +289,8 @@ class Voos extends ChangeNotifier {
   void _pinta(Canvas cv) {
     for (final f in _voos.values) {
       final k = f.k, q = f.rect, r = f.r0 + (f.rb - f.r0) * k;
-      // perto do fim o recorte abre, para a sombra nascer aos poucos
-      final g = k > .8 ? (k - .8) * 5 * 44 : 0.0, fim = f.cresce ? .78 : .95;
+      // perto do fim o recorte abre um triz; mais que isso copiaria os vizinhos
+      final g = k > .8 ? (k - .8) * 5 * 2 : 0.0, fim = f.cresce ? .78 : .95;
       cv
         ..save()
         ..clipRRect(RRect.fromRectAndRadius(q.inflate(g), Radius.circular(r + g * .5)));

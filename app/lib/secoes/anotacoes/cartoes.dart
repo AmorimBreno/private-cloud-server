@@ -6,6 +6,7 @@ import '../../comum/comum.dart';
 import '../../dados/anotacoes.dart';
 import '../../movimento/pecas/pecas.dart';
 import '../calendario/tipos.dart' show coresPostit;
+import 'abertura.dart';
 import 'caderno.dart';
 import 'icones_notas.dart';
 import 'navega.dart';
@@ -27,15 +28,19 @@ abstract class DonoDosCartoes {
   void pegaNota(PointerDownEvent e, Nota n, BuildContext folha);
 
   /// Nota que está na mão agora (o cartão dela fica apagado).
-  ValueListenable2 get naMao;
+  ValueNotifier<String?> get naMao;
+
+  /// Onde cada folha está na tela, para as animações que saem dela.
+  Map<String, BuildContext> get folhas;
   void criaRapida(String texto, Rect de);
 }
 
-typedef ValueListenable2 = ValueNotifier<String?>;
+
 
 /// Nome, linha de baixo e o "mais opções" que aparece com o mouse.
 class _Moldura extends StatefulWidget {
-  const _Moldura({required this.nome, required this.rotuloAbrir, required this.rotuloOpcoes, required this.sub, required this.aoAbrir, required this.aoOpcoes, required this.corpo, this.direita = 8, this.topo = 8, this.id, this.dono, this.aoPegar});
+  const _Moldura({required this.nome, required this.rotuloAbrir, required this.rotuloOpcoes, required this.sub, required this.aoAbrir, required this.aoOpcoes, required this.corpo, this.direita = 8, this.topo = 8, this.id, this.dono, this.aoPegar, this.cena});
+  final CenaCaderno? cena;
   final String nome, rotuloAbrir, rotuloOpcoes;
   final Widget sub;
   final VoidCallback aoAbrir;
@@ -97,11 +102,19 @@ class _MolduraState extends State<_Moldura> with SingleTickerProviderStateMixin 
                     children: [
                       w.corpo(c, _t),
                       const SizedBox(height: 11),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Text(w.nome, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: figtree(14.5, peso: 700, altura: 1.3)),
+                      Movido(
+                        repinta: w.cena,
+                        opacidade: w.cena == null ? null : () => w.cena!.legenda(w.id!),
+                        child: Column(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              child: Text(w.nome, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: figtree(14.5, peso: 700, altura: 1.3)),
+                            ),
+                            DefaultTextStyle(style: figtree(12.5, cor: Cores.apagado, altura: 1.44), child: w.sub),
+                          ],
+                        ),
                       ),
-                      DefaultTextStyle(style: figtree(12.5, cor: Cores.apagado, altura: 1.44), child: w.sub),
                     ],
                   ),
                 ),
@@ -146,12 +159,49 @@ class _NaMao extends StatelessWidget {
   );
 }
 
+/// A folha que sai do caderno ou volta para ele durante a cena.
+class _NaCena extends StatelessWidget {
+  const _NaCena(this.cena, this.id, this.child);
+  final CenaCaderno? cena;
+  final String id;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Movido(
+    repinta: cena,
+    opacidade: cena == null ? null : () => cena!.opacidadeFolha(id),
+    transforma: cena == null ? null : (s) => cena!.folha(id, s),
+    child: child,
+  );
+}
+
 /// A folha branca de uma nota (`.nt-fl`): capa, página de PDF ou prévia.
 class FolhaNota extends StatelessWidget {
   const FolhaNota(this.n, {super.key, required this.loja, this.fundo = const Color(0xffffffff)});
   final Nota n;
   final LojaAnotacoes loja;
   final Color fundo;
+
+  /// As páginas do PDF que abre a nota.
+  List get _paginas => switch (n.doc.firstOrNull) {
+    {'type': 'pdf', 'attrs': {'paginas': final List l}} => l,
+    _ => const [],
+  };
+
+  Widget _pdf(List p) => Stack(
+    children: [
+      Positioned.fill(child: FotoNota('${p.first}', alinha: Alignment.topLeft)),
+      if (p.length > 1)
+        Positioned(
+          right: 9,
+          bottom: 9,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            decoration: BoxDecoration(color: const Color(0xa810121a), borderRadius: BorderRadius.circular(99)),
+            child: Text('${p.length} páginas', style: figtree(11.5, peso: 600, cor: const Color(0xffffffff))),
+          ),
+        ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) => ClipRRect(
@@ -160,6 +210,8 @@ class FolhaNota extends StatelessWidget {
       color: fundo,
       child: n.capa != null
           ? FotoNota(n.capa!)
+          : _paginas.isNotEmpty
+          ? _pdf(_paginas)
           : LayoutBuilder(
               builder: (_, l) => Stack(
                 children: [
@@ -194,11 +246,13 @@ class CartaoNota extends StatelessWidget {
     late BuildContext folha;
     final f = Builder(
       builder: (c) {
-        folha = c;
+        folha = dono.folhas[n.id] = c;
         return FolhaNota(n, loja: dono.loja, fundo: fundo);
       },
     );
+    final cena = DentroDaCena.de(context);
     return _Moldura(
+      cena: cena,
       nome: n.nome,
       rotuloAbrir: n.nome,
       rotuloOpcoes: 'Opções da nota',
@@ -210,11 +264,11 @@ class CartaoNota extends StatelessWidget {
       aoPegar: (e) => dono.pegaNota(e, n, folha),
       corpo: (_, t) => AspectRatio(
         aspectRatio: 1 / 1.12,
-        child: Movido(
+        child: _NaCena(cena, n.id, Movido(
           repinta: t,
           transforma: (_) => t[0] == 0 ? null : Matrix4.translationValues(0, -4 * t[0], 0),
           child: CustomPaint(painter: SombraFolha(t, 14, const (.055, 2, 7, .09), const (.05, 14, 28, .16)), child: f),
-        ),
+        )),
       ),
     );
   }
@@ -421,6 +475,7 @@ class _CartaoRapidaState extends State<CartaoRapida> with SingleTickerProviderSt
   Widget build(BuildContext context) {
     final n = widget.n, d = widget.dono;
     void sobre(double v) => _t.vai(0, v, seco: calmo(context));
+    d.folhas[n.id] = context;
     return _NaMao(
       d,
       n.id,

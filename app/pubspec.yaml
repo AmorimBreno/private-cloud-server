@@ -13,7 +13,6 @@ dependencies:
   material_ui: ^1.1.0
   window_manager: ^0.7.2
   path_parsing: ^1.1.0
-  appflowy_editor: ^6.2.0
   media_kit: ^1.2.6
   media_kit_video: ^2.0.1
   media_kit_libs_windows_video: ^1.0.11

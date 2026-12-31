@@ -36,6 +36,8 @@ abstract final class IconesNotas {
   static final ordenar = _i(['M8 6v12M4.5 14.5 8 18l3.5-3.5M16 18V6M12.5 9.5 16 6l3.5 3.5']);
   static final sobe = _i(['M8 18V6M4.5 9.5 8 6l3.5 3.5M14 8h6M14 12h4.5M14 16h3']);
   static final desce = _i(['M8 6v12M4.5 14.5 8 18l3.5-3.5M14 8h3M14 12h4.5M14 16h6']);
+  static final sobeSo = _i(['M12 19V5M6 11l6-6 6 6']);
+  static final desceSo = _i(['M12 5v14M6 13l6 6 6-6']);
   static final esconde = _i(['M4 4l16 16M9.5 6A9.5 9.5 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3 3.7M6 8a17 17 0 0 0-3.5 4S6 18.5 12 18.5c1.5 0 2.8-.4 4-1']);
   static final formato = _i(['M15.5 8.5c-.6-1.3-1.8-2-3.5-2-2 0-3.5 1-3.5 2.7 0 3.8 7.2 1.8 7.2 5.6 0 1.7-1.6 2.7-3.7 2.7-1.9 0-3.3-.8-3.9-2.3M12 4v2.5M12 17.5V20']);
   // blocos do menu "/"

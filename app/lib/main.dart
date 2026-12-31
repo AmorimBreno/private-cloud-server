@@ -8,8 +8,10 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'casca/casca.dart';
 import 'comum/comum.dart';
+import 'dados/anexos.dart';
 import 'montagem.dart';
 import 'nucleo/nucleo.dart';
+import 'secoes/calendario/avisos.dart';
 
 /// `--pasta=<caminho>`: Arquivos mostra uma pasta deste aparelho no lugar do
 /// servidor. `--dados=<caminho>`: onde guardar banco e cache. `--mostra`: dados
@@ -34,11 +36,17 @@ Future<void> main(List<String> args) async {
     m = Montagem(
       nucleo,
       fonte: fonte,
+      avisos: Platform.isWindows ? AvisosDoWindows() : null,
+      anexos: await Anexos.abre(opcao('dados')),
       escolheArquivos: () async => [
         ...?(await FilePicker.platform.pickFiles(
           allowMultiple: true,
         ))?.paths.nonNulls,
       ],
+      escolhePdf: () async => (await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf'],
+      ))?.paths.firstOrNull,
       escolheImagem: () async => (await FilePicker.platform.pickFiles(
         type: FileType.image,
       ))?.paths.firstOrNull,

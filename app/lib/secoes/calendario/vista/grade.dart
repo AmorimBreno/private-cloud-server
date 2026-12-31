@@ -67,7 +67,7 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva, TemCenario
   @override
   late final cena = Cenario(c);
   final _raizFoco = FocusNode(debugLabel: 'grade');
-  final _rola = ScrollController(keepScrollOffset: false);
+  late final _rola = ScrollController(keepScrollOffset: false, initialScrollOffset: _inicio());
   late int _alvo = _pagina(c.d);
   late final Mola _p = Mola([_alvo.toDouble()], eps: .0005, rigidez: const Rigidez(210, 26));
   late final _cab = Mola([_altoDoTopo], rigidez: Molas.altura);
@@ -77,7 +77,7 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva, TemCenario
     ..aoSoltar = _soltou;
 
   int _versao = 0;
-  bool _aberta = false, _posta = false;
+  bool _aberta = false;
   String? _largo;
   final _dados = <int, DadosDaPagina>{};
   _Leva? _leva;
@@ -98,10 +98,15 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva, TemCenario
     c.loja.addListener(_refaz);
     c.rascunho.addListener(_refaz);
     widget.minuto.addListener(_passaMinuto);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _posiciona());
   }
 
   void _passaMinuto() => setState(() {});
+
+  @override
+  void deactivate() {
+    if (_rola.hasClients) c.saiuDaGrade = (_rola.offset / ph * 60, DateTime.now());
+    super.deactivate();
+  }
 
   @override
   void dispose() {
@@ -121,20 +126,23 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva, TemCenario
     super.dispose();
   }
 
-  /// Hoje, o agora fica a um terço; nos outros dias, o primeiro evento.
-  void _posiciona() {
-    if (!mounted || !_rola.hasClients) return;
-    final dias = _dias(_alvo), p = _de(_alvo);
-    int m;
-    if (dias.contains(Agora.hoje)) {
-      m = Agora.minuto;
+  /// Onde as horas começam, antes de haver rolagem: hoje, o agora a um terço
+  /// (mais acima se algo começou há pouco); nos outros dias, o primeiro evento.
+  /// Já nasce no lugar, para os cartões que voam saberem aonde vão.
+  double _inicio() {
+    final dias = _dias(_alvo), p = _de(_alvo), pm = ph / 60, janela = _h - _cab.alvo[0], alto = max(200.0, janela);
+    final i = dias.indexOf(Agora.hoje), m = Agora.minuto.toDouble();
+    double a;
+    if (i >= 0) {
+      a = m - alto * .34 / pm;
+      final antes = [for (final b in p.blocos[i]) if (b.ini >= m - 180 && b.ini < m) b.ini];
+      if (antes.isNotEmpty) a = max(m - alto * .6 / pm, min(a, antes.reduce(min) - 20.0));
     } else {
-      final l = [for (final b in p.blocos) if (b.isNotEmpty) b.first.ini];
-      m = l.isEmpty ? 540 : l.reduce(min) + 60;
+      final l = [for (final d in p.blocos) for (final b in d) b.ini];
+      a = l.isEmpty ? 480 : l.reduce(min) - 40.0;
     }
-    final alto = _rola.position.viewportDimension;
-    _rola.jumpTo((m * ph / 60 - alto * (umDia ? .46 : .348)).clamp(0, _rola.position.maxScrollExtent));
-    setState(() => _posta = true);
+    if (c.saiuDaGrade case (final h, final t) when DateTime.now().difference(t).inMilliseconds < 1500) a = h;
+    return (max(0, a) * pm).roundToDouble().clamp(0, max(0.0, ph * 24 + (umDia ? 40 : 28) - janela));
   }
 
   void _refaz() {
@@ -798,7 +806,7 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva, TemCenario
                   ? MouseCursor.defer
                   : (_leva!.estica ? SystemMouseCursors.resizeUpDown : SystemMouseCursors.grabbing),
               child: Opacity(
-                opacity: _posta ? 1 : 0,
+                opacity: 1,
                 child: Stack(
                   key: cena.fluxo.raiz,
                   children: [

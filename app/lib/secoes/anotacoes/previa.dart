@@ -27,10 +27,11 @@ class FolhaPronta {
     for (var i = 0; i < bs.length && y < ate; i++) {
       final b = bs[i], ant = i == 0 ? null : bs[i - 1];
       final titu = b.t == Tb.h;
-      var acima = b.lista || (b.fundo > 0) ? fs * .18 : titu ? fs * 1.16 * 1.3 : 0.0;
+      final bilhete = entre < .5, meia = bilhete && b.t == Tb.tarefa;
+      var acima = b.lista || (b.fundo > 0) ? (bilhete ? 0.0 : fs * .18) : titu ? fs * 1.16 * 1.3 : 0.0;
       if (b.t == Tb.lousa) acima = fs * .7;
       y += i == 0 && titulo.isEmpty ? 0 : math.max(sobra, acima);
-      sobra = titu ? fs * 1.16 * .5 : b.lista && i + 1 < bs.length && (bs[i + 1].lista || bs[i + 1].fundo > 0) ? fs * .18 : fs * (entre < .5 ? entre : .95);
+      sobra = titu ? fs * 1.16 * .5 : b.lista && i + 1 < bs.length && (bs[i + 1].lista || bs[i + 1].fundo > 0) ? (bilhete ? 0 : fs * .18) : fs * (entre < .5 ? entre : .95);
       final recuo = (b.fundo + (b.t == Tb.ul || b.t == Tb.ol ? 1 : 0)) * fs * 1.2 + (b.t == Tb.tarefa ? fs * 1.8 : 0);
       if (b.t == Tb.ol) {
         contas[b.fundo] = ant != null && (ant.t == Tb.ol || ant.fundo > b.fundo) ? (contas[b.fundo] ?? 0) + 1 : 1;
@@ -43,12 +44,14 @@ class FolhaPronta {
               : b.cita
               ? figtree(fs, peso: 500, altura: linha)
               : b.feito
-              ? base.copyWith(color: const Color(0xff6d727e))
+              ? base.copyWith(color: const Color(0xff6d727e), height: meia ? 1.38 : null)
+              : meia
+              ? base.copyWith(height: 1.38)
               : base;
           final t = _tp(b.r.semNada ? TextSpan(text: ' ', style: st) : b.r.span(st, feito: b.feito), largura - recuo);
           _faz.add((c) => pintaFundosDoTexto(c, t, b.r, Offset(recuo, y0), fs, codigo: true));
           _faz.add((c) => t.paint(c, Offset(recuo, y0)));
-          final meio = y0 + fs * linha / 2;
+          final meio = y0 + fs * (meia ? 1.38 : linha) / 2;
           if (b.t == Tb.ul) _faz.add((c) => c.drawCircle(Offset(recuo - fs * .62, meio), fs * .17, Paint()..color = const Color(0xffa3a7b3)));
           if (b.t == Tb.ol) {
             final m = _tp(TextSpan(text: '${contas[b.fundo]}.', style: base.copyWith(color: const Color(0xffa3a7b3))), 99);

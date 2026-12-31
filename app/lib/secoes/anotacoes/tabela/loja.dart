@@ -118,6 +118,13 @@ extension TabelasDaLoja on LojaAnotacoes {
     return t._vistas = r;
   }
 
+  /// A página fechou: as linhas novas passam a obedecer aos filtros.
+  void esqueceNovas(Tabela t) {
+    if (t.novas.isEmpty) return;
+    t.novas.clear();
+    t._vistas = null;
+  }
+
   Tabela? tabelaDe(Nota n) => _tabelas[n.base];
 
   Nota novaLinha(Tabela t, {Mapa props = const {}, int? onde, String titulo = ''}) {
