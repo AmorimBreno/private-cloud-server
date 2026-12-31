@@ -15,10 +15,10 @@ void main() {
       final k = caso['k'] as List;
       final tempos = (caso['tempos'] as List).cast<num>();
       final visto = caso['visto'] as List;
-      final m = Mola(
-        [0, 40],
-        rigidez: Rigidez((k[0] as num).toDouble(), (k[1] as num).toDouble()),
-      );
+      final m = Mola([
+        0,
+        40,
+      ], rigidez: Rigidez((k[0] as num).toDouble(), (k[1] as num).toDouble()));
       m.vai([200, -10], espera: 20);
       for (var n = 0; n < visto.length; n++) {
         Relogio.instancia.avanca(tempos[n].toDouble());
