@@ -15,6 +15,8 @@ class CampoTexto extends StatefulWidget {
     this.aoMudar,
     this.aoEnviar,
     this.autofocus = false,
+    this.oculto = false,
+    this.soLeitura = false,
   });
 
   final String rotulo;
@@ -25,6 +27,10 @@ class CampoTexto extends StatefulWidget {
   final ValueChanged<String>? aoMudar;
   final ValueChanged<String>? aoEnviar;
   final bool autofocus;
+
+  /// Senha: pontos no lugar das letras.
+  final bool oculto;
+  final bool soLeitura;
 
   @override
   State<CampoTexto> createState() => _CampoTextoState();
@@ -84,6 +90,10 @@ class _CampoTextoState extends State<CampoTexto>
                 focusNode: _foco,
                 style: estilo,
                 autofocus: widget.autofocus,
+                obscureText: widget.oculto,
+                readOnly: widget.soLeitura,
+                autocorrect: !widget.oculto,
+                enableSuggestions: !widget.oculto,
                 cursorColor: Cores.tinta,
                 cursorWidth: 1,
                 backgroundCursorColor: Cores.icone2,
