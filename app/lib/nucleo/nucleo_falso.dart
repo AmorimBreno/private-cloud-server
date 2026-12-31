@@ -90,11 +90,23 @@ class NucleoFalso implements Nucleo {
     }
   }
 
+  /// Põe transferências prontas, da primeira a subir para a última.
+  void semeiaTransferencias(Iterable<Transferencia> lista) {
+    for (final t in lista) {
+      _transferencias[t.id] = t;
+    }
+  }
+
   /// Leva a transferência até [parte] (0 a 1); em 1 ela termina.
-  void anda(String id, double parte) {
+  void anda(String id, double parte, {int porSegundo = 0}) {
     final t = _transferencias[id]!;
     transferencias._poe(
-      _copiaT(t, feito: (t.total * parte).round(), estado: parte >= 1 ? EstadoTransferencia.pronta : EstadoTransferencia.andando),
+      _copiaT(
+        t,
+        feito: (t.total * parte).round(),
+        porSegundo: parte >= 1 ? 0 : porSegundo,
+        estado: parte >= 1 ? EstadoTransferencia.pronta : EstadoTransferencia.andando,
+      ),
     );
     if (parte >= 1) {
       final n = _nos[Arquivos.servidor]![t.item];
@@ -133,7 +145,7 @@ ItemArquivo _copiaI(
   estilo: estilo ?? i.estilo,
 );
 
-Transferencia _copiaT(Transferencia t, {int? feito, required EstadoTransferencia estado}) => Transferencia(
+Transferencia _copiaT(Transferencia t, {int? feito, int porSegundo = 0, required EstadoTransferencia estado}) => Transferencia(
   id: t.id,
   sentido: t.sentido,
   nome: t.nome,
@@ -141,6 +153,7 @@ Transferencia _copiaT(Transferencia t, {int? feito, required EstadoTransferencia
   feito: feito ?? t.feito,
   total: t.total,
   estado: estado,
+  porSegundo: porSegundo,
 );
 
 const _comAcento = 'áàâãäéèêëíìîïóòôõöúùûüçñ';
@@ -255,6 +268,9 @@ class ArquivosFalsos implements Arquivos {
   ItemArquivo _vivo(ItemArquivo i) =>
       i.ehPasta ? _copiaI(i, itens: _f(i.fonte).values.where((x) => x.pai == i.id).length) : i;
   void _avisa(String fonte, String pasta) => _avisos.add(AvisoPasta(fonte, pasta));
+
+  /// O que se semeia com a tela aberta só aparece com o aviso da pasta.
+  void avisa(String pasta) => _avisa(Arquivos.servidor, pasta);
   void _livre(String fonte, String pai, String nome, [String? menos]) {
     if (nome.trim().isEmpty || nome.contains('/')) {
       throw const ErroNucleo(CodigoErro.nomeInvalido, 'Este nome não pode ser usado.');
@@ -366,6 +382,7 @@ class ArquivosFalsos implements Arquivos {
           estilo: estilo,
         );
         _f(fonte)[i.id] = i;
+        _n.sincronia._anota(AcaoPendente.cria, i);
         _avisa(fonte, pai);
         return i;
       });
@@ -383,6 +400,7 @@ class ArquivosFalsos implements Arquivos {
     final i = _i(fonte, id);
     _livre(fonte, i.pai, nome, id);
     final novo = _f(fonte)[id] = _copiaI(i, nome: nome.trim(), pendente: !_n.rede);
+    _n.sincronia._anota(AcaoPendente.renomeia, novo);
     _avisa(fonte, i.pai);
     return novo;
   });
@@ -409,7 +427,9 @@ class ArquivosFalsos implements Arquivos {
       }
       _livre(fonte, paraPasta, i.nome, id);
       _avisa(fonte, i.pai);
-      return _f(fonte)[id] = _copiaI(i, pai: paraPasta, pendente: !_n.rede);
+      final novo = _f(fonte)[id] = _copiaI(i, pai: paraPasta, pendente: !_n.rede);
+      _n.sincronia._anota(AcaoPendente.move, novo);
+      return novo;
     });
     _avisa(fonte, paraPasta);
     return r;
@@ -451,6 +471,7 @@ class ArquivosFalsos implements Arquivos {
       }
 
       tira(id);
+      _n.sincronia._anota(AcaoPendente.apaga, i);
       _avisa(fonte, i.pai);
       return i;
     });
@@ -553,7 +574,12 @@ class TransferenciasFalsas implements Transferencias {
   });
 
   @override
-  Future<List<Transferencia>> lista() => _n._responde(() => _n._transferencias.values.toList());
+  Future<List<Transferencia>> lista() => _n._responde(() {
+    // Como o núcleo: prontas por último, as mais novas primeiro.
+    final l = _n._transferencias.values.toList().reversed;
+    bool pronta(Transferencia t) => t.estado == EstadoTransferencia.pronta;
+    return [...l.where((t) => !pronta(t)), ...l.where(pronta)];
+  });
   @override
   Stream<Transferencia> observa() => _avisos.stream;
   @override
@@ -619,6 +645,55 @@ class SincroniaFalsa implements Sincronia {
   final List<Conflito> semeados = [];
   final List<(String, EscolhaConflito)> resolvidos = [];
 
+  /// Mudanças guardadas além das que os itens e documentos já contam.
+  final List<MudancaPendente> guardadas = [];
+
+  /// Quando verdadeiro, a volta da rede não esvazia a fila: cada [sai] manda
+  /// uma.
+  bool passoAPasso = false;
+
+  /// A hora da última conversa, para a queda.
+  DateTime? quando;
+  int tentativas = 0;
+  DateTime? _ultimaVez;
+  final _acoes = <String, AcaoPendente>{};
+
+  void _anota(AcaoPendente a, ItemArquivo i) {
+    if (_n.rede || i.fonte != Arquivos.servidor) return;
+    if (a == AcaoPendente.apaga) {
+      guardadas.add(
+        MudancaPendente(
+          id: 'apaga-${i.id}',
+          descricao: 'Apagar ${i.nome}',
+          em: DateTime.now(),
+          tentativas: 0,
+          acao: a,
+          nome: i.nome,
+          onde: 'Lixeira',
+        ),
+      );
+    } else if (_acoes[i.id] != AcaoPendente.cria) {
+      _acoes[i.id] = a;
+    }
+    _avisa();
+  }
+
+  /// Manda a primeira da fila.
+  void sai() {
+    if (guardadas.isNotEmpty) {
+      guardadas.removeAt(0);
+    } else if (_itens.firstOrNull case final i?) {
+      _n._nos[Arquivos.servidor]![i.id] = _copiaI(
+        i,
+        pendente: false,
+        estado: i.estado == EstadoLocal.esperandoEnvio ? EstadoLocal.noCache : null,
+      );
+      _acoes.remove(i.id);
+      _n.arquivos._avisa(Arquivos.servidor, i.pai);
+    }
+    _avisa();
+  }
+
   Iterable<Documento> get _docs =>
       _n.documentos._docs.values.expand((m) => m.values).where((d) => d.pendente && d.colecao != Colecoes.ajustes);
   Iterable<ItemArquivo> get _itens => _n._nos[Arquivos.servidor]!.values.where((i) => i.pendente);
@@ -632,7 +707,9 @@ class SincroniaFalsa implements Sincronia {
         : _n.rede
         ? Conexao.conectado
         : Conexao.desconectado,
-    pendentes: _docs.length + _itens.length,
+    pendentes: guardadas.length + _docs.length + _itens.length,
+    trabalhando: passoAPasso && _n.rede && guardadas.length + _docs.length + _itens.length > 0,
+    ultimaVez: _ultimaVez,
     conflitos: semeados.length,
   );
   @override
@@ -640,19 +717,28 @@ class SincroniaFalsa implements Sincronia {
 
   @override
   Future<void> tenta() => _n._responde(() {
+    tentativas++;
     if (!_n.rede) return;
+    if (passoAPasso) return _avisa();
+    guardadas.clear();
+    _acoes.clear();
     for (final m in _n.documentos._docs.values) {
       m.updateAll(
         (_, d) => Documento(colecao: d.colecao, id: d.id, corpo: d.corpo, versao: d.versao, mudadoEm: d.mudadoEm),
       );
     }
     final nos = _n._nos[Arquivos.servidor]!;
+    final pastas = {for (final i in _itens) if (i.estado != EstadoLocal.esperandoEnvio) i.pai};
     nos.updateAll((_, i) => i.estado == EstadoLocal.esperandoEnvio ? i : _copiaI(i, pendente: false));
+    for (final p in pastas) {
+      _n.arquivos._avisa(Arquivos.servidor, p);
+    }
     _avisa();
   });
 
   @override
   Future<void> ligaRede(bool ligada) async {
+    if (!ligada && _n.rede) _ultimaVez = quando ?? DateTime.now();
     _n.rede = ligada;
     _avisa();
     if (ligada) await tenta();
@@ -661,8 +747,25 @@ class SincroniaFalsa implements Sincronia {
   @override
   Future<List<MudancaPendente>> pendentes() => _n._responde(
     () => [
-      for (final d in _docs) MudancaPendente(id: d.id, descricao: 'Gravar ${d.colecao}', em: d.mudadoEm, tentativas: 0),
-      for (final i in _itens) MudancaPendente(id: i.id, descricao: 'Enviar ${i.nome}', em: i.mudadoEm, tentativas: 0),
+      ...guardadas,
+      for (final d in _docs)
+        MudancaPendente(
+          id: d.id,
+          descricao: 'Gravar ${d.colecao}',
+          em: d.mudadoEm,
+          tentativas: 0,
+          nome: '${d.corpo['titulo'] ?? d.corpo['nome'] ?? ''}',
+        ),
+      for (final i in _itens)
+        MudancaPendente(
+          id: i.id,
+          descricao: 'Enviar ${i.nome}',
+          em: i.mudadoEm,
+          tentativas: 0,
+          acao: _acoes[i.id] ?? AcaoPendente.envia,
+          nome: i.nome,
+          onde: _n._nos[Arquivos.servidor]![i.pai]?.nome ?? 'Início',
+        ),
     ],
   );
   @override

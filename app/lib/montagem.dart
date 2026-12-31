@@ -4,12 +4,15 @@ import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'casca/casca.dart';
+import 'comum/icones_pe.dart';
 import 'dados/anexos.dart';
 import 'dados/anotacoes.dart';
 import 'dados/arquivos.dart';
 import 'dados/entretenimento.dart';
+import 'dados/envios.dart';
 import 'dados/pdf_nota.dart';
 import 'dados/servidor.dart';
+import 'envios/painel_envios.dart';
 import 'nucleo/nucleo.dart';
 import 'nucleo/nucleo_falso.dart';
 import 'secoes/arquivos/secao.dart';
@@ -65,9 +68,11 @@ class Montagem {
         imagem: anexos?.imagem,
       ),
     );
+    envios = LojaEnvios(nucleo);
     arquivos = SecaoArquivos(
       LojaArquivos(nucleo, fonte: fonte),
       escolheArquivos: escolheArquivos,
+      envios: envios,
     );
     entretenimento = SecaoEntretenimento(
       LojaEntretenimento(nucleo),
@@ -92,6 +97,13 @@ class Montagem {
     controle = ControleCasca(
       secoes: [arquivos, anotacoes, entretenimento, calendario],
       servidor: servidor,
+      envios: AcessoPainel(
+        rotulo: 'Envios',
+        icone: IconesPe.envios,
+        largura: PainelEnvios.largura,
+        painel: (_) => PainelEnvios(loja: envios),
+        selo: envios.selo,
+      ),
     );
     arquivos.liga(controle);
     anotacoes.liga(controle);
@@ -136,6 +148,7 @@ class Montagem {
   }
 
   final Nucleo nucleo;
+  late final LojaEnvios envios;
   late final SecaoArquivos arquivos;
   late final SecaoAnotacoes anotacoes;
   late final SecaoEntretenimento entretenimento;

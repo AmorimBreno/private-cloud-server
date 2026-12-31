@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../casca/casca.dart';
 import '../../comum/icones.dart';
 import '../../dados/arquivos.dart';
+import '../../dados/envios.dart';
 import '../../nucleo/nucleo.dart';
 import 'pagina.dart';
 import 'peles.dart';
@@ -14,12 +15,16 @@ import 'quadro.dart';
 /// A seção Arquivos: o que a moldura mostra por ela e as ações, num lugar só.
 /// Botões, menus, teclado e arraste chamam os mesmos métodos.
 class SecaoArquivos extends Secao {
-  SecaoArquivos(this.loja, {this.escolheArquivos}) {
+  SecaoArquivos(this.loja, {this.escolheArquivos, this.envios}) {
     loja.addListener(notifyListeners);
+    envios?.aoEncher = loja.releQuemMostra;
     _busca.texto.addListener(() => _quadro?.busca(_busca.texto.value));
   }
 
   final LojaArquivos loja;
+
+  /// Para as pastas que estão recebendo envios.
+  final LojaEnvios? envios;
 
   /// Abre o seletor de arquivos do sistema. Sem ele, "Arquivo" não aparece no
   /// menu Novo.

@@ -236,11 +236,15 @@ class LinhaArquivo extends StatelessWidget {
     required this.escolhido,
     this.cursor = false,
     this.nome,
+    this.envio,
   });
   final Nucleo nucleo;
   final ItemArquivo item;
   final bool escolhido, cursor;
   final Widget? nome;
+
+  /// A pasta está recebendo: quantos já chegaram e quantos vêm.
+  final (int, int)? envio;
 
   static final _claro = figtree(13, cor: Cores.apagado);
   static final _normal = figtree(13, peso: 500), _forte = figtree(13, peso: 700);
@@ -293,7 +297,11 @@ class LinhaArquivo extends StatelessWidget {
           ),
           Expanded(
             child: Text(
-              item.ehPasta ? (item.itens == null ? '' : itens(item.itens!)) : tamanho(item.tamanho),
+              switch (envio) {
+                (final f, final t) when f < t => '$f de $t',
+                _ when !item.ehPasta => tamanho(item.tamanho),
+                _ => item.itens == null ? '' : itens(item.itens!),
+              },
               maxLines: 1,
               textAlign: TextAlign.right,
               style: _claro,

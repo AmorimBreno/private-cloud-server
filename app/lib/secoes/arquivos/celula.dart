@@ -33,7 +33,12 @@ class _CelulaState extends State<Celula> {
   PelePasta? _pele;
   ItemArquivo? _peleDe;
 
-  Listenable _ouve() => Listenable.merge([widget.quadro, widget.quadro.selecao, widget.secao.peles])
+  Listenable _ouve() => Listenable.merge([
+    widget.quadro,
+    widget.quadro.selecao,
+    widget.secao.peles,
+    widget.secao.envios?.pastas,
+  ])
     ..addListener(_mudou);
 
   @override
@@ -55,8 +60,11 @@ class _CelulaState extends State<Celula> {
       q.renomeando == x.$1,
       q.alvo == widget.indice,
       _peleAgora(x.$2),
+      _envio(x.$2),
     );
   }
+
+  (int, int)? _envio(ItemArquivo i) => i.ehPasta ? widget.secao.envios?.daPasta(i.id) : null;
 
   /// A pele só troca quando uma miniatura dela chegou.
   PelePasta? _peleAgora(ItemArquivo i) {
@@ -114,6 +122,7 @@ class _CelulaState extends State<Celula> {
         escolhido: escolhido || q.alvo == widget.indice,
         cursor: cursor,
         nome: campo,
+        envio: _envio(i),
       );
     } else if (i.ehPasta) {
       corpo = ItemPasta(
@@ -124,6 +133,8 @@ class _CelulaState extends State<Celula> {
         recebe: q.alvo == widget.indice,
         cursor: cursor,
         rotulo: campo,
+        envio: _envio(i),
+        aoVerEnvio: () => widget.secao.envios?.viuPasta(i.id),
       );
     } else {
       corpo = LadrilhoArquivo(
@@ -136,7 +147,16 @@ class _CelulaState extends State<Celula> {
     }
     return KeyedSubtree(
       key: ValueKey(chave),
-      child: SemanticaItem(secao: widget.secao, quadro: q, indice: widget.indice, item: i, escolhido: escolhido, editando: campo != null, child: corpo),
+      child: SemanticaItem(
+        secao: widget.secao,
+        quadro: q,
+        indice: widget.indice,
+        item: i,
+        escolhido: escolhido,
+        editando: campo != null,
+        envio: _envio(i),
+        child: corpo,
+      ),
     );
   }
 }
@@ -152,6 +172,7 @@ class SemanticaItem extends StatelessWidget {
     required this.item,
     required this.escolhido,
     this.editando = false,
+    this.envio,
     required this.child,
   });
   final SecaoArquivos secao;
@@ -159,16 +180,20 @@ class SemanticaItem extends StatelessWidget {
   final int indice;
   final ItemArquivo item;
   final bool escolhido, editando;
+  final (int, int)? envio;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     if (editando) return child;
-    final conta = item.ehPasta ? item.itens : null;
+    final conta = switch (envio) {
+      (final f, final t) when f < t => 'enviando, $f de $t',
+      _ => item.ehPasta && item.itens != null ? itens(item.itens!) : null,
+    };
     final w = Semantics(
       button: true,
       selected: escolhido,
-      label: conta == null ? item.nome : '${item.nome}, ${itens(conta)}',
+      label: conta == null ? item.nome : '${item.nome}, $conta',
       excludeSemantics: true,
       onTap: () => escolhido && item.ehPasta ? secao.abre(item) : quadro.escolhe(indice),
       child: child,
