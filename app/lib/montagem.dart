@@ -11,6 +11,7 @@ import 'dados/arquivos.dart';
 import 'dados/atualizacao.dart';
 import 'dados/central_avisos.dart';
 import 'dados/entretenimento.dart';
+import 'dados/lixeira.dart';
 import 'dados/pdf_nota.dart';
 import 'dados/servidor.dart';
 import 'dados/sistema.dart';
@@ -28,6 +29,8 @@ import 'secoes/calendario/exemplos.dart' as cal;
 import 'secoes/calendario/secao.dart';
 import 'secoes/entretenimento/exemplos.dart' as ent;
 import 'secoes/entretenimento/secao.dart';
+import 'secoes/lixeira/exemplos.dart';
+import 'secoes/lixeira/secao.dart';
 
 /// Tudo em memória, com os dados de mostra. Nada vai para o disco.
 Future<Nucleo> nucleoDeMostra() async {
@@ -36,6 +39,7 @@ Future<Nucleo> nucleoDeMostra() async {
   await nota.gravaExemplos(n);
   await ent.gravaExemplos(n);
   await cal.gravaExemplosDaAgenda(n);
+  gravaExemplosDaLixeira(n, DateTime.now());
   aju.semeia(n);
   return n;
 }
@@ -99,6 +103,7 @@ class Montagem {
       avisos: central?.canal(TipoAviso.eventos),
       aoPedirTela: () => controle.vaiSecao(calendario.id),
     );
+    lixeira = SecaoLixeira(LojaLixeira(nucleo), barra: arquivos);
     servidor = LojaServidor(nucleo);
 
     // ---- Ajustes
@@ -133,9 +138,10 @@ class Montagem {
     controle = ControleCasca(
       secoes: [arquivos, anotacoes, entretenimento, calendario],
       servidor: servidor,
-      extras: [secaoAjustes],
+      extras: [lixeira, secaoAjustes],
       inicial: a.telaInicial,
     );
+    lixeira.liga(controle);
     arquivos.liga(controle);
     anotacoes.liga(controle);
   }
@@ -196,6 +202,7 @@ class Montagem {
   late final SecaoAnotacoes anotacoes;
   late final SecaoEntretenimento entretenimento;
   late final SecaoCalendario calendario;
+  late final SecaoLixeira lixeira;
   late final LojaServidor servidor;
   late final ControleCasca controle;
 }

@@ -105,7 +105,7 @@ class SecaoArquivos extends Secao {
         _ => Icones.arquivo,
       },
       nome: i.nome,
-      aoTocar: () => unawaited(abre(i)),
+      aoTocar: () => _daBarra(i),
     );
     final f = loja.fixados, r = loja.recentes.take(4);
     if (f.isEmpty && r.isEmpty) return null;
@@ -121,6 +121,19 @@ class SecaoArquivos extends Secao {
         ],
       ),
     );
+  }
+
+  /// O atalho também aparece com outra seção à vista (Lixeira): primeiro
+  /// mostra os arquivos.
+  void _daBarra(ItemArquivo i) {
+    if (casca.secao == this) {
+      unawaited(abre(i));
+      return;
+    }
+    casca.vaiSecao(id);
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => unawaited(abre(i)))
+      ..scheduleFrame();
   }
 
   @override
