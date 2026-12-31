@@ -148,6 +148,7 @@ impl Nucleo {
         let _ = tokio::time::timeout(Duration::from_secs(5), self.tarefas.wait()).await;
         *self.vigia.lock().unwrap() = Vigia::default();
         self.banco.fecha();
+        self.minis.fecha();
     }
 
     pub fn escuta(&self, f: impl Fn(Aviso) + Send + Sync + 'static) {
