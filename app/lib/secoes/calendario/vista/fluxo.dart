@@ -63,7 +63,7 @@ class Fluxo {
     _r = rigidez;
     _seco = seco;
     final antes = seco ? <String, Rect>{} : _agora();
-    final quem = {for (final k in antes.keys) k: itens[k]!.dado};
+    final quem = {for (final k in antes.keys) k: (itens[k]!.dado, itens[k]!.child!.size)};
     _de = antes;
     _feitos.clear();
     for (final r in itens.values) {
@@ -75,15 +75,15 @@ class Fluxo {
       for (final k in antes.keys) {
         if (itens.containsKey(k) || _fora.contains(k)) continue;
         _molas.remove(k)?.dispose();
-        final d = quem[k];
-        if (d != null) _sai(k, d, antes[k]!);
+        final (d, z) = quem[k]!;
+        if (d != null) _sai(k, d, antes[k]!, z);
       }
     });
   }
 
-  void _sai(String k, Widget Function() dado, Rect onde) {
+  void _sai(String k, Widget Function() dado, Rect onde, Size natural) {
     if (_raiz == null) return;
-    final f = Fantasma(k, dado, onde);
+    final f = Fantasma(k, dado, onde, natural);
     fantasmas.value = [...fantasmas.value, f];
     f.mola.vai([0, 94]).then((b) {
       if (!b) return;
@@ -173,10 +173,15 @@ class Fluxo {
 }
 
 class Fantasma {
-  Fantasma(this.k, this.dado, this.onde);
+  Fantasma(this.k, this.dado, this.onde, this.natural);
   final String k;
   final Widget Function() dado;
   final Rect onde;
+
+  /// O tamanho do cartão sem escala: ele pode ter saído no meio de um
+  /// movimento, e montado menor o que há dentro não caberia.
+  final Size natural;
+  double get escala => natural.width == 0 ? 1 : onde.width / natural.width;
   final mola = Mola([100, 100], rigidez: Molas.pilula);
 }
 
@@ -195,12 +200,11 @@ class Fantasmas extends StatelessWidget {
             for (final f in l)
               Positioned.fromRect(
                 key: ObjectKey(f),
-                // a medida passou por uma matriz: a folga cobre o arredondamento
-                rect: f.onde.topLeft & (f.onde.size + const Offset(.01, .01)),
+                rect: Rect.fromCenter(center: f.onde.center, width: f.natural.width, height: f.natural.height),
                 child: Movido(
                   repinta: f.mola,
                   opacidade: () => (f.mola.visto[0] / 100).clamp(0, 1),
-                  transforma: (s) => matrizCss(sx: f.mola.visto[1] / 100, centro: s.center(Offset.zero)),
+                  transforma: (s) => matrizCss(sx: f.escala * f.mola.visto[1] / 100, centro: s.center(Offset.zero)),
                   child: f.dado(),
                 ),
               ),
