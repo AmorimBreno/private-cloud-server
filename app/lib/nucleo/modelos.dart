@@ -418,6 +418,7 @@ class ItemLixeira {
     required this.somaEm,
     this.onde = '',
     this.hash,
+    this.estilo = const {},
   });
   final String id;
   final TipoLixo tipo;
@@ -436,6 +437,9 @@ class ItemLixeira {
 
   /// Tem miniatura quando não é nulo: `Miniaturas.pede(Arquivos.servidor, id)`.
   final String? hash;
+
+  /// Cor da pasta, como em [ItemArquivo.estilo].
+  final Map<String, Object?> estilo;
 }
 
 class ConteudoLixeira {
