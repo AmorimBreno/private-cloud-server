@@ -5,7 +5,8 @@ import 'dart:isolate';
 
 /// Só para achar onde o tempo vai: precisa de `--enable-vmservice`.
 Future<void> perfil(int a, int z, String nome, {String filtro = ''}) async {
-  final uri = (await Service.getInfo()).serverUri!;
+  final uri = (await Service.getInfo()).serverUri;
+  if (uri == null) return;
   final ws = await WebSocket.connect(uri.replace(scheme: 'ws', path: '${uri.path}ws').toString());
   ws.add(jsonEncode({
     'jsonrpc': '2.0', 'id': 1, 'method': 'getCpuSamples', //

@@ -54,7 +54,16 @@ Tela → loja em `lib/dados/` → `Nucleo` (`lib/nucleo/nucleo.dart`) → Rust e
 - Teste de tela precisa de `carregaFonte`, senão o texto mede errado e parece estourar.
 
 ## Estado medido
-Última versão em conferência.
+**Windows, com as quatro seções** ([execução 52994634110](https://github.com/AmorimBreno/private-cloud-server/actions/runs/52994634110), commit `1f4a86d`): compila, abre, troca entre as quatro seções, instala e desinstala sem erro. A máquina de teste não tem placa de vídeo.
+
+| | Parado | Depois de passear | Processador parado |
+|---|---|---|---|
+| App vazio | 132 MB | 184 MB | 0,31% de um núcleo |
+| Dados de exemplo | 194 MB | 370 MB (meta 350, não cumprida) | 0% |
+
+O instalador `instalar-meu-drive` dessa execução fica disponível no GitHub até 14/01/2027. Depois, basta rodar o workflow de novo.
+
+**Testes** (`app_test`, `mola`, `mergulho`, `paginas`, `arquivos`, `calendario`, `anotacoes`, `entretenimento`, `casca`, `pecas`, `icones` e `enfeites`): 204 passaram, 3 pulados e 1 falhou, em `calendario/perfil_test.dart`, por exigir uma opção de depuração. O teste foi corrigido e passou sozinho; o conjunto não foi repetido. Os de `estante`, de `nucleo` e os do Rust passaram antes e não foram repetidos no final.
 
 As conferências abaixo foram feitas durante a construção, em Linux e sem placa de vídeo:
 
@@ -77,7 +86,8 @@ Ordem sugerida.
 6. **Android** no Galaxy S23, por cabo. O desenho do celular é outro, não uma adaptação.
 
 ### Geral
-- Memória acima da meta depois de passear por tudo com dados de exemplo: 391 MB, meta 350 MB (medido antes de Anotações entrar).
+- Memória depois de passear com dados de exemplo: 370 MB, acima da meta de 350 MB.
+- As fotos da prova do Windows saem com o nome trocado: os cliques foram marcados antes de Anotações entrar na barra. Ajustar em `.github/workflows/app-windows.yml`.
 - Ícone do programa ainda é o padrão do Flutter; instalador sem assinatura; sem o menu de encaixe de janelas do Windows 11.
 
 ### Arquivos
@@ -98,7 +108,7 @@ Ordem sugerida.
 
 ### Calendário
 A segunda passada parou no meio.
-- Com 5 mil eventos, abrir a Agenda levou 843 ms num quadro e trocar de mês 126 ms.
+- Com 5 mil eventos, abrir a Agenda pela primeira vez trava cerca de 250 ms num quadro, a Semana 190 ms e o Dia 125 ms (`test/calendario/perfil_test.dart`, sem placa de vídeo).
 - Falta o voo do número grande entre vistas, a entrada dos cartões, a máscara suave, foto no cartão, tarefas na prévia e inércia do touchpad.
 - O contorno preto de foco aparece em "hoje" depois do clique do mouse.
 - Lembretes do Windows (`AvisosDoWindows`) escritos, nunca vistos funcionando no Windows.
