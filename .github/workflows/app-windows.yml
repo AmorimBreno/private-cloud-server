@@ -38,7 +38,7 @@ jobs:
         run: flutter build windows --release --dart-define=EXEMPLOS=true
       - name: Abrir com os dados de mostra e fotografar
         shell: pwsh
-        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Saida build/prova/mostra -Cliques 'entretenimento,90,199','volta,90,129'
+        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Saida build/prova/mostra -Cliques 'entretenimento,90,199','assistir,90,354','estante,90,222','livro,420,240'
       - name: Compilar o app
         run: flutter build windows --release
       - name: Abrir o app e fotografar
