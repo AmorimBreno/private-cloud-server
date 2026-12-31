@@ -25,6 +25,7 @@ private-cloud-server/
 
 ## Comece Aqui
 
+* Continuar o app em outra sessão: [HANDOFF.md](HANDOFF.md)
 * Índice completo do plano: [docs/README.md](docs/README.md)
 * Arquitetura consolidada: [docs/00-arquitetura/ARCHITECTURE.md](docs/00-arquitetura/ARCHITECTURE.md)
 * Guia de setup do servidor Debian: [docs/01-infra-debian/DEBIAN_SETUP.md](docs/01-infra-debian/DEBIAN_SETUP.md)

@@ -1,5 +1,7 @@
 # Etapa 03 — Plano do Aplicativo Flutter (Android + Windows)
 
+> Plano anterior ao design. Onde diferir, valem [`REQUISITOS.md`](REQUISITOS.md) e [`HANDOFF.md`](../../HANDOFF.md).
+
 Uma única base de código **Flutter (Dart)** compilando nativamente para **Android** e **Windows Desktop** (e pronta para iOS no futuro), focada exclusivamente no seu Drive, Anotações e Entretenimento.
 
 ---
