@@ -158,34 +158,37 @@ class _JanelaState extends State<JanelaPorCima> with TickerProviderStateMixin {
           ignoring: !widget.aberta,
           child: FocusScope(
             node: _escopo,
-            child: CallbackShortcuts(
-              bindings: {
-                const SingleActivator(LogicalKeyboardKey.escape):
-                    widget.aoFechar,
-              },
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Semantics(
-                    button: true,
-                    label: 'Fechar',
+            // ouvido no escopo: vale também com o foco nele, antes de um Tab
+            onKeyEvent: (_, e) {
+              if (e is! KeyDownEvent ||
+                  e.logicalKey != LogicalKeyboardKey.escape) {
+                return KeyEventResult.ignored;
+              }
+              widget.aoFechar();
+              return KeyEventResult.handled;
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Semantics(
+                  button: true,
+                  label: 'Fechar',
+                  onTap: widget.aoFechar,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
                     onTap: widget.aoFechar,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      excludeFromSemantics: true,
-                      onTap: widget.aoFechar,
-                      child: CustomPaint(
-                        painter: _Veu(_t, _fundo, () {
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted && _naTela) _congela();
-                          });
-                        }),
-                      ),
+                    child: CustomPaint(
+                      painter: _Veu(_t, _fundo, () {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted && _naTela) _congela();
+                        });
+                      }),
                     ),
                   ),
-                  _painel(),
-                ],
-              ),
+                ),
+                _painel(),
+              ],
             ),
           ),
         ),

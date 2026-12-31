@@ -244,6 +244,26 @@ class _CaixaState extends State<_Caixa> {
   );
 }
 
+// quatro quadrados, dois claros e dois escuros
+const _tudo = DadoIcone(
+  nome: 'tudo',
+  largura: 24,
+  altura: 24,
+  espessura: null,
+  formas: [
+    Forma(
+      'M5.700 3.500h3.100A2.200 2.200 0 0 1 11 5.700v3.100A2.200 2.200 0 0 1 8.800 11H5.700A2.200 2.200 0 0 1 3.500 8.800V5.700A2.200 2.200 0 0 1 5.700 3.500Z'
+      'M15.200 13h3.100A2.200 2.200 0 0 1 20.500 15.200v3.100A2.200 2.200 0 0 1 18.300 20.500H15.200A2.200 2.200 0 0 1 13 18.300V15.200A2.200 2.200 0 0 1 15.200 13Z',
+      preenchimento: Pintura(Papel.clara),
+    ),
+    Forma(
+      'M15.200 3.500h3.100A2.200 2.200 0 0 1 20.500 5.700v3.100A2.200 2.200 0 0 1 18.300 11H15.200A2.200 2.200 0 0 1 13 8.800V5.700A2.200 2.200 0 0 1 15.200 3.500Z'
+      'M5.700 13h3.100A2.200 2.200 0 0 1 11 15.200v3.100A2.200 2.200 0 0 1 8.800 20.500H5.700A2.200 2.200 0 0 1 3.500 18.300V15.200A2.200 2.200 0 0 1 5.700 13Z',
+      preenchimento: Pintura(Papel.escura),
+    ),
+  ],
+);
+
 /// Tudo, Livros, Mangás... A lista também serve de escolha única no formulário.
 class FichasDeTipo extends StatelessWidget {
   const FichasDeTipo({super.key, required this.escolhido, required this.aoEscolher, this.comTudo = true});
@@ -252,7 +272,7 @@ class FichasDeTipo extends StatelessWidget {
   final bool comTudo;
 
   static const _todas = [
-    (null, 'Tudo', 'Tudo', Icones.tudo),
+    (null, 'Tudo', 'Tudo', _tudo),
     (TipoObra.livro, 'Livros', 'Livro', Icones.livro),
     (TipoObra.manga, 'Mangás', 'Mangá', Icones.manga),
     (TipoObra.filme, 'Filmes', 'Filme', Icones.filme),

@@ -99,6 +99,21 @@ class PintaCapa extends CustomPainter {
   TextPainter? _texto;
   double _larg = -1;
 
+  TextStyle get _estilo => figtree(fonte, peso: 800, altura: 1.1, cor: const Color(0xffffffff));
+
+  /// Quebra só entre palavras: a que não cabe passa da borda, sem se partir.
+  String _emLinhas(double w) {
+    final linhas = <String>[];
+    for (final x in titulo.split(' ')) {
+      if (linhas.isNotEmpty && larguraDe('${linhas.last} $x', _estilo) <= w) {
+        linhas.last += ' $x';
+      } else {
+        linhas.add(x);
+      }
+    }
+    return linhas.join('\n');
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final r = Offset.zero & size, rr = RRect.fromRectAndRadius(r, Radius.circular(raio));
@@ -116,9 +131,9 @@ class PintaCapa extends CustomPainter {
       _larg = w;
       _texto?.dispose();
       _texto = TextPainter(
-        text: TextSpan(text: titulo, style: figtree(fonte, peso: 800, altura: 1.1, cor: branco)),
+        text: TextSpan(text: _emLinhas(w), style: _estilo),
         textDirection: TextDirection.ltr,
-      )..layout(maxWidth: w);
+      )..layout();
     }
     canvas
       ..save()

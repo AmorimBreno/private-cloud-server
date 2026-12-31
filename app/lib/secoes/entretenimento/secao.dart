@@ -32,7 +32,9 @@ enum VistaEnt {
 
 /// A seção Entretenimento.
 class SecaoEntretenimento extends Secao {
-  SecaoEntretenimento(this.loja, {this.escolheImagem, this.comEstante = true});
+  SecaoEntretenimento(this.loja, {this.escolheImagem, this.comEstante = true}) {
+    if (!loja.pronta) unawaited(loja.carrega());
+  }
   final LojaEntretenimento loja;
 
   /// Abre o seletor de imagens do sistema e devolve o caminho. Sem ele, o
@@ -78,11 +80,21 @@ class SecaoEntretenimento extends Secao {
         ItemLista(id: v, nome: v.nome, icone: v.icone, sub: v.tipo != null, aoTocar: () => vista = v);
     return ListaLateral(
       grupos: [
-        [for (final v in VistaEnt.values) if (v.ler) i(v)],
-        [for (final v in VistaEnt.values) if (!v.ler) i(v)],
+        [
+          for (final v in VistaEnt.values)
+            if (v.ler) i(v),
+        ],
+        [
+          for (final v in VistaEnt.values)
+            if (!v.ler) i(v),
+        ],
       ],
       ativo: _vista,
-      rodape: EmAndamento(loja: loja, ler: _vista.ler, aoAbrir: (id, r) => tela?.abre(id, lugar: r)),
+      rodape: EmAndamento(
+        loja: loja,
+        ler: _vista.ler,
+        aoAbrir: (id, r) => tela?.abre(id, lugar: r),
+      ),
     );
   }
 

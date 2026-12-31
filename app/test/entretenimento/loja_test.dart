@@ -60,4 +60,24 @@ void main() {
     final p = Titulo.doCorpo('y', {});
     expect((p.titulo, p.pct, p.parada), ('Sem título', 0, 'Livro'));
   });
+
+  test('a arrumação da estante espera, grava uma vez e volta', () async {
+    final n = NucleoFalso(), l = LojaEntretenimento(n);
+    await l.carrega();
+    expect(await l.leEstante(), isNull);
+    for (var i = 0; i < 20; i++) {
+      l.guardaEstante({'seq': i});
+    }
+    expect(await n.documentos.le(Colecoes.ajustes, 'estante'), isNull);
+    await l.guardado();
+    l.dispose();
+    final m = LojaEntretenimento(n);
+    expect((await m.leEstante())!['seq'], 19);
+    // fechar no meio da espera não perde a última
+    m
+      ..guardaEstante({'seq': 20})
+      ..dispose();
+    await Future<void>.delayed(Duration.zero);
+    expect((await n.documentos.le(Colecoes.ajustes, 'estante'))!.corpo['seq'], 20);
+  });
 }

@@ -18,7 +18,25 @@ bool _veSe(Map<String, Object?> o) => o['tipo'] != 'livro' && o['tipo'] != 'mang
 
 Future<void> gravaExemplos(Nucleo nucleo) => nucleo.documentos.lote([
   for (final o in exemplosDeObras()) MudancaDocumento.grava(Colecoes.obras, o.id, o.corpo),
+  const MudancaDocumento.grava(Colecoes.ajustes, 'arrumacao', _arrumacao),
 ]);
+
+/// A estante arrumada do design, no formato de `cena/arrumacao.dart`.
+const _arrumacao = <String, Object?>{
+  'andamento': [
+    '@luminaria', 'noites*', 'dracula*', '>@xicara', 'leguas*', '@relogio', //
+    'relojoeiro*', '/', 'berserk*', '>@retrato', 'lamina*', '@gato', 'cozinha*',
+  ],
+  'fila': [
+    'ilha bras orgulho moby*', 'tempo>', '@planta', 'trem>', //
+    'alice gatos*', 'iracema maquina nuvens',
+  ],
+  'fim': [
+    'robo', '@estatua', 'quixote casmurro*', 'metamorfose cortico', //
+    'sherlock>', '@moedas', 'guerra>', 'cartas alienista', '/',
+    'bichos>', 'frank* corvo', '@globo', 'miseraveis>', '@baleia', 'cristo*',
+  ],
+};
 
 /// O catálogo de exemplo, no lugar da busca do servidor.
 class CatalogoDeExemplo implements Catalogo {

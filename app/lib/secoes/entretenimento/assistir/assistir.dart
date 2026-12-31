@@ -576,7 +576,7 @@ class BuscaEnt extends StatelessWidget {
               ResultadoBusca(
                 titulo: o.titulo,
                 sub: '${o.tipo.nome} · ${o.parada}',
-                capa: Capa(o, raio: 5),
+                capa: SizedBox(height: 48, child: Capa(o, raio: 5)),
                 aoEscolher: (r) => palco.abre(o.id, lugar: r),
               ),
           ],

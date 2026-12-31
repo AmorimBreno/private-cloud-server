@@ -47,6 +47,7 @@ Future<void> main(List<String> args) async {
     return runApp(SemDados(e is ErroNucleo ? e.mensagem : '$e'));
   }
   final janela = await JanelaSistema.abre();
+  await janela.aoFechar(m.fecha);
   runApp(
     MeuDrive(
       controle: m.controle,

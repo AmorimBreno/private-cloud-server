@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meu_drive/dados/entretenimento.dart';
 import 'package:meu_drive/nucleo/nucleo_falso.dart';
+import 'package:meu_drive/secoes/entretenimento/assistir/assistir.dart';
+import 'package:meu_drive/secoes/entretenimento/exemplos.dart';
 import 'package:meu_drive/secoes/entretenimento/ficha/barra.dart';
 import 'package:meu_drive/secoes/entretenimento/ficha/pecas.dart';
 import 'package:meu_drive/secoes/entretenimento/secao.dart';
@@ -237,19 +239,117 @@ void main() {
     });
   }
 
-  testWidgets('toque e mouse chegam ao cartão', (t) async {
+  testWidgets('busca: lupa, setas e Enter, toque no resultado, Esc', (t) async {
     final a = AppEnt(await lojaDeExemplo());
     await a.abre(t);
-    a.secao.vista = VistaEnt.series;
-    await passa(t, 600);
-    final g = await t.createGesture(kind: PointerDeviceKind.mouse);
-    await g.addPointer(location: const Offset(700, 700));
-    for (var x = 300.0; x < 1200; x += 30) {
-      await g.moveTo(Offset(x, 760));
-      await t.pump(const Duration(milliseconds: 16));
+    Future<void> escreve(String q) async {
+      await toca(t, rotulo('Buscar').last);
+      await t.enterText(find.byType(EditableText).last, q);
+      await passa(t, 400);
     }
-    expect(t.takeException(), isNull);
+
+    await escreve('orbita');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await passa(t, 1200);
+    expect(rotulo('Voltar'), findsOneWidget);
+    expect(find.text('Direção de Helena Krol'), findsOneWidget);
+    await toca(t, rotulo('Voltar'), ms: 900);
+    await escreve('kentaro');
+    await toca(t, rotulo(RegExp('^Berserk,')), ms: 1200);
+    expect(find.text('Kentaro Miura'), findsOneWidget);
+    await toca(t, rotulo('Voltar'), ms: 900);
+    await a.fecha(t);
+  });
+
+  testWidgets('botões dos cartões com o mouse', (t) async {
+    final a = AppEnt(await lojaDeExemplo()), l = a.loja;
+    await a.abre(t);
+    final g = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await g.addPointer(location: Offset.zero);
+    Future<void> clica(Pattern p, {double ms = 1200}) async {
+      final f = rotulo(p).first;
+      await t.ensureVisible(f);
+      await passa(t, 300);
+      final c = t.getCenter(f);
+      await g.moveTo(c - const Offset(8, 0));
+      await passa(t, 250);
+      await g.moveTo(c);
+      await passa(t, 250);
+      await g.down(c);
+      await g.up();
+      await passa(t, ms);
+      expect(t.takeException(), isNull, reason: '$p');
+    }
+
+    final e = l.get('frieren')!.e;
+    await clica(RegExp('^Vi o ep. .*: Frieren'));
+    expect(l.get('frieren')!.e, e + 1);
+    t.state<AssistirState>(find.byType(Assistir)).rolagem.jumpTo(1100);
+    await passa(t, 600);
+    final fora = l.obras.firstWhere((o) => rotulo('Pôr na minha lista: ${o.titulo}').evaluate().isNotEmpty);
+    await clica('Pôr na minha lista: ${fora.titulo}');
+    expect(l.get(fora.id)!.estado, Estado.fila);
+    await clica('Tirar da minha lista: ${fora.titulo}');
+    expect(l.get(fora.id)!.naLista, isFalse);
+    final vem = l.obras.firstWhere((o) => rotulo('Adicionar ao calendário: ${o.titulo}').evaluate().isNotEmpty);
+    await clica('Adicionar ao calendário: ${vem.titulo}', ms: 1800);
+    expect(l.get(vem.id)!.avisar, isTrue);
+    expect(find.text('Meus lançamentos'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await passa(t, 700);
+    expect(find.text('Meus lançamentos'), findsNothing);
+    await clica(RegExp('^No calendário, .*: ${vem.titulo}'), ms: 500);
+    expect(l.get(vem.id)!.avisar, isFalse);
     await g.removePointer();
+    await a.fecha(t);
+  });
+
+  testWidgets('toque: arrastar rola, tocar abre a ficha do cartão', (t) async {
+    final a = AppEnt(await lojaDeExemplo());
+    await a.abre(t);
+    final rol = t.state<AssistirState>(find.byType(Assistir)).rolagem;
+    await t.timedDragFrom(const Offset(760, 800), const Offset(0, -420), const Duration(milliseconds: 200));
+    await passa(t, 1500);
+    expect(rol.offset, greaterThan(300));
+    final y = rol.offset;
+    rol.jumpTo(300);
+    await passa(t, 200);
+    await toca(t, rotulo(RegExp('^Frieren, episódio')), ms: 1200);
+    expect(rotulo('Voltar'), findsOneWidget);
+    await toca(t, rotulo('Voltar'), ms: 900);
+    expect(rol.offset, 300);
+    expect(y, greaterThan(0));
+    await a.fecha(t);
+  });
+
+  testWidgets('a seção lê a coleção sozinha', (t) async {
+    final n = NucleoFalso();
+    await gravaExemplos(n);
+    final a = AppEnt(LojaEntretenimento(n, agora: () => hojeDosExemplosNoTeste));
+    await a.abre(t);
+    expect(a.loja.get('frieren'), isNotNull);
+    expect(rotulo(RegExp('^Frieren, episódio')), findsWidgets);
+    await a.fecha(t);
+  });
+
+  testWidgets('sem obra nenhuma: o centro oferece adicionar', (t) async {
+    final a = AppEnt(LojaEntretenimento(NucleoFalso(), agora: () => hojeDosExemplosNoTeste));
+    await a.abre(t);
+    await foto(t, 'app-vazio');
+    for (final v in [VistaEnt.estante, VistaEnt.assistir]) {
+      a.secao.vista = v;
+      await passa(t, 500);
+      expect(rotulo('Adicionar'), findsOneWidget);
+    }
+    await toca(t, rotulo('Adicionar'), ms: 900);
+    await toca(t, rotulo('Adicionar à mão'));
+    await toca(t, rotulo('Filme').last);
+    await t.enterText(find.byType(EditableText).first, 'Primeiro');
+    await t.pump();
+    await toca(t, rotulo('Adicionar').last, ms: 1500);
+    expect(a.loja.obras.single.titulo, 'Primeiro');
+    expect(rotulo('Adicionar'), findsNothing);
     await a.fecha(t);
   });
 }

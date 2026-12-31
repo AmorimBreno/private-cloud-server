@@ -59,6 +59,29 @@ class JanelaSistema extends ChangeNotifier
     return j;
   }
 
+  Future<void> Function()? _guarda;
+
+  /// O que terminar de gravar antes de a janela sumir, por qualquer caminho de
+  /// fechar. Não segura o fechamento por mais de dois segundos.
+  Future<void> aoFechar(Future<void> Function() guarda) async {
+    _guarda = guarda;
+    await windowManager.setPreventClose(true);
+  }
+
+  @override
+  void onWindowClose() async {
+    final g = _guarda;
+    if (g == null) return;
+    _guarda = null;
+    try {
+      await windowManager.hide();
+      await g().timeout(const Duration(seconds: 2));
+    } on Object catch (e) {
+      stderr.writeln('ao fechar: $e');
+    }
+    await windowManager.destroy();
+  }
+
   bool _maximizada = false;
   @override
   bool get maximizada => _maximizada;

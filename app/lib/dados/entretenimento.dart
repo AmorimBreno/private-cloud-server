@@ -810,8 +810,44 @@ class LojaEntretenimento extends ChangeNotifier {
   }
 
   /// Termina quando tudo que mudou já está guardado.
-  Future<void> guardado() =>
-      _gravando.isEmpty ? Future.value() : (_ocioso ??= Completer()).future;
+  Future<void> guardado() async {
+    if (_horaDaEstante != null) await _gravaEstante();
+    await _gravandoEstante?.catchError((Object _) {});
+    if (_gravando.isNotEmpty) await (_ocioso ??= Completer()).future;
+  }
+
+  // ---- a arrumação da estante
+  Timer? _horaDaEstante;
+  Map<String, Object?>? _estante;
+  Future<void>? _gravandoEstante;
+
+  /// O que a estante guardou da última vez.
+  Future<Map<String, Object?>?> leEstante() async =>
+      _estante ?? (await nucleo?.documentos.le(Colecoes.ajustes, 'estante'))?.corpo;
+
+  /// Uma arrumação de partida, trecho por trecho. Só os dados de mostra têm.
+  Future<Map<String, Object?>?> leArrumacao() async =>
+      (await nucleo?.documentos.le(Colecoes.ajustes, 'arrumacao'))?.corpo;
+
+  /// Grava com uma espera curta: arrumar muda muitas vezes seguidas.
+  void guardaEstante(Map<String, Object?> m) {
+    if (nucleo == null) return;
+    _estante = m;
+    _horaDaEstante?.cancel();
+    _horaDaEstante = Timer(const Duration(milliseconds: 600), _gravaEstante);
+  }
+
+  Future<void> _gravaEstante() async {
+    _horaDaEstante?.cancel();
+    _horaDaEstante = null;
+    final m = _estante;
+    if (m == null) return;
+    try {
+      await (_gravandoEstante = nucleo!.documentos.grava(Colecoes.ajustes, 'estante', m));
+    } catch (_) {
+      if (!_morta) recado.value = 'Não deu para guardar';
+    }
+  }
 
   Future<void> _mudouFora(AvisoDocumentos a) async {
     if (a.ids.isEmpty) return carrega();
@@ -845,6 +881,7 @@ class LojaEntretenimento extends ChangeNotifier {
   @override
   void dispose() {
     _morta = true;
+    if (_horaDaEstante != null) unawaited(_gravaEstante());
     unawaited(_avisos?.cancel());
     _ouvintes.clear();
     recado.dispose();

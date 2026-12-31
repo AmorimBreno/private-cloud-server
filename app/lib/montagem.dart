@@ -44,6 +44,12 @@ class Montagem {
     arquivos.liga(controle);
   }
 
+  /// Termina o que falta gravar e fecha o banco.
+  Future<void> fecha() async {
+    await entretenimento.loja.guardado();
+    await nucleo.fecha();
+  }
+
   final Nucleo nucleo;
   late final SecaoArquivos arquivos;
   late final SecaoEntretenimento entretenimento;

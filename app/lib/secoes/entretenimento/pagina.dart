@@ -1,13 +1,15 @@
 import '../../cena/enfeites/loja.dart';
+
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../cena/arrumacao.dart' as arrumacao show Secao;
 import '../../cena/obra.dart' as cena;
 import 'adicionar/adicionar.dart';
 import 'adicionar/entrega.dart';
 import 'assistir/assistir.dart';
-import 'estante/vista_estante.dart' show ControleEstante, FiltroEstante, MemoriaEstante, VistaEstante;
+import 'estante/vista_estante.dart' show Arrumacao, ControleEstante, FiltroEstante, MemoriaEstante, VistaEstante;
 import 'ficha/ficha.dart';
 import 'lancamentos/lancamentos.dart';
 import 'palco.dart';
@@ -70,7 +72,30 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
   VoidCallback? _solta;
   final _naCena = <String, cena.Obra>{};
   List<cena.Obra> _obras = const [];
+
+  // a estante só é montada depois de lida a arrumação guardada
   MemoriaEstante? _memoria;
+  Arrumacao _arrumacao = const {};
+  bool _lida = false;
+  Future<void> _leEstante() async {
+    MemoriaEstante? m;
+    var a = const <arrumacao.Secao, List<String>>{};
+    try {
+      final x = await loja.leArrumacao();
+      if (x != null) a = {for (final e in x.entries) arrumacao.Secao.values.byName(e.key): [...(e.value! as List).cast<String>()]};
+      final c = await loja.leEstante();
+      if (c != null) m = MemoriaEstante.json(c);
+    } catch (_) {
+      // guardada por outra versão: a estante se arruma sozinha
+    }
+    if (mounted) {
+      setState(() {
+        _memoria = m;
+        _arrumacao = a;
+        _lida = true;
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -81,11 +106,13 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
     _solta = loja.ouve(_mudouObra);
     loja.addListener(_carregou);
     _todas();
+    if (s.comEstante) unawaited(_leEstante());
     WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _assistir.currentState?.entra() : null);
   }
 
   void _carregou() {
-    if (_naCena.isEmpty && loja.obras.isNotEmpty) setState(_todas);
+    // depois de ler, a página pode ter ficado vazia ou deixado de estar
+    if (_naCena.isEmpty) setState(_todas);
   }
 
   void _todas() {
@@ -199,7 +226,9 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
     _era = loja.get(o.id)?.copia();
     fechaTudo();
     final ler = o.leitura;
-    if (s.vista.ler != ler || s.vista.tipo != null && s.vista.tipo != o.tipo) s.vista = ler ? VistaEnt.estante : VistaEnt.assistir;
+    if (s.vista.ler != ler || s.vista.tipo != null && s.vista.tipo != o.tipo) {
+      s.vista = ler ? VistaEnt.estante : VistaEnt.assistir;
+    }
     if (capa == null || calmo(context)) {
       loja.entra(o);
       if (ler) _estante.mergulha(o.id);
@@ -256,10 +285,16 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
     s.removeListener(_mudouVista);
     loja.removeListener(_carregou);
     _solta?.call();
+    // a estante acabou de guardar ao sair: grava já
+    unawaited(loja.guardado());
     _estante.dispose();
     _t.dispose();
     super.dispose();
   }
+
+  /// Nada para mostrar nesta vista: o centro oferece o primeiro passo.
+  bool get _vazia =>
+      loja.pronta && !loja.obras.any((o) => o.leitura == _ler && (_ler ? o.naLista : o.estado != Estado.fora));
 
   // ===================================================================== tela
   Widget _janelaDoCal(_Cal onde, Widget fundo) => JanelaPorCima(
@@ -301,9 +336,10 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
               child: Movido(
                 repinta: _t,
                 opacidade: () => aqui ? _t[1].clamp(0, 1) : 1 - _t[0].clamp(0, 1).toDouble(),
-                transforma: (_) => aqui && _t[1] < 1 ? Matrix4.translationValues(0, (ler ? -10 : 10) * (1 - _t[1]), 0) : null,
+                transforma: (_) =>
+                    aqui && _t[1] < 1 ? Matrix4.translationValues(0, (ler ? -10 : 10) * (1 - _t[1]), 0) : null,
                 child: ler
-                    ? (s.comEstante
+                    ? (s.comEstante && _lida
                           ? VistaEstante(
                               controle: _estante,
                               enfeites: const LojaDosEnfeites(),
@@ -313,8 +349,12 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
                                 VistaEnt.mangas => FiltroEstante.mangas,
                                 _ => FiltroEstante.tudo,
                               },
+                              arrumacao: _arrumacao,
                               memoria: _memoria,
-                              aoGuardar: (m) => _memoria = m,
+                              aoGuardar: (m) {
+                                _memoria = m;
+                                loja.guardaEstante(m.json());
+                              },
                               hoje: () => loja.hoje,
                               busca: BuscaEnt(palco: _palco),
                               aoMudar: (_, depois) => loja.daCena(depois),
@@ -351,7 +391,16 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
               _Cal.baixo,
               Stack(
                 fit: StackFit.expand,
-                children: [for (final l in const [true, false]) if (_montadas.contains(l)) _vistaDe(l)],
+                children: [
+                  for (final l in const [true, false])
+                    if (_montadas.contains(l)) _vistaDe(l),
+                  if (_vazia)
+                    Center(
+                      child: _BotaoVazio(
+                        aoTocar: (de) => adiciona(tipo: _vista.tipo, origem: de),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
@@ -383,7 +432,13 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
               aoEntregar: _entrega,
             ),
           if (v != null)
-            Entrega(key: ObjectKey(v.o), obra: v.o, capa: v.capa, prepara: () => _prepara(v.o), aoFim: () => _pousou(v.o)),
+            Entrega(
+              key: ObjectKey(v.o),
+              obra: v.o,
+              capa: v.capa,
+              prepara: () => _prepara(v.o),
+              aoFim: () => _pousou(v.o),
+            ),
           if (av != null)
             AvisoEntrou(
               key: ValueKey(_vezAviso),
@@ -396,4 +451,18 @@ class PaginaEntretenimentoState extends State<PaginaEntretenimento> with TickerP
       ),
     );
   }
+}
+
+class _BotaoVazio extends StatelessWidget {
+  const _BotaoVazio({required this.aoTocar});
+  final ValueChanged<Rect?> aoTocar;
+  @override
+  Widget build(BuildContext context) => Botao(
+    rotulo: 'Adicionar',
+    texto: 'Adicionar',
+    altura: 48,
+    tipo: TipoBotao.escuro,
+    icone: const Icone(Icones.mais, tamanho: 20, cor: Color(0xffffffff)),
+    aoTocar: () => aoTocar(retanguloGlobal(context)),
+  );
 }

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -6,6 +7,7 @@ import 'package:meu_drive/dados/entretenimento.dart';
 import 'package:meu_drive/movimento/mola.dart';
 import 'package:meu_drive/nucleo/nucleo_falso.dart';
 import 'package:meu_drive/secoes/entretenimento/assistir/assistir.dart';
+import 'package:meu_drive/secoes/entretenimento/estante/vista_estante.dart' show MemoriaEstante;
 import 'package:meu_drive/secoes/entretenimento/ficha/pagina.dart';
 import 'package:meu_drive/secoes/entretenimento/secao.dart';
 
@@ -95,7 +97,7 @@ void main() {
     await passa(t, 1500);
     await vai(VistaEnt.assistir);
     final n0 = _elementos(t), p0 = a.tela.partidas, m0 = ProcessInfo.currentRss;
-    // LONGA=1 dá 150 voltas: a memória tem de estabilizar
+    // LONGA=1 dá 150 voltas
     final serie = <int>[];
     for (var i = 0; i < (Platform.environment['LONGA'] == null ? 50 : 150); i++) {
       if (i % 25 == 0) serie.add(ProcessInfo.currentRss >> 20);
@@ -112,6 +114,10 @@ void main() {
     );
     expect(n1, closeTo(n0, 40));
     expect(a.tela.partidas, p0);
+    // sair da estante guarda a arrumação; ela volta inteira de um JSON de verdade
+    await l.guardado();
+    final m = jsonDecode(jsonEncode(await l.leEstante())) as Map<String, dynamic>;
+    expect(MemoriaEstante.json(m).json(), m);
     await a.fecha(t);
   });
 

@@ -283,70 +283,64 @@ class LancamentosState extends State<Lancamentos> with TickerProviderStateMixin 
       return OverlayPortal(
         controller: _porCima,
         overlayChildBuilder: (_) => Positioned.fill(child: CamadaDoAr(key: _ar)),
-        // o foco nasce na janela, para o Esc valer antes de qualquer Tab
-        child: Focus(
-          autofocus: true,
-          skipTraversal: true,
-          includeSemantics: false,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                flex: 12,
-                child: Padding(
-                  padding: miudo ? const EdgeInsets.fromLTRB(18, 18, 8, 14) : const EdgeInsets.fromLTRB(26, 22, 14, 18),
-                  child: _oMes(miudo),
-                ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              flex: 12,
+              child: Padding(
+                padding: miudo ? const EdgeInsets.fromLTRB(18, 18, 8, 14) : const EdgeInsets.fromLTRB(26, 22, 14, 18),
+                child: _oMes(miudo),
               ),
-              Expanded(
-                flex: 10,
-                child: DecoratedBox(
-                  decoration: const BoxDecoration(
-                    color: Color.fromRGBO(22, 24, 29, .035),
-                    border: Border(left: BorderSide(color: Color.fromRGBO(22, 24, 29, .07))),
-                  ),
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _cabeca(miudo),
-                            Expanded(
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  if (_velha case final v?)
-                                    _Apaga(key: ObjectKey(v), aoFim: () => setState(() => _velha = null), child: v),
-                                  lista,
-                                ],
-                              ),
+            ),
+            Expanded(
+              flex: 10,
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  color: Color.fromRGBO(22, 24, 29, .035),
+                  border: Border(left: BorderSide(color: Color.fromRGBO(22, 24, 29, .07))),
+                ),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _cabeca(miudo),
+                          Expanded(
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                if (_velha case final v?)
+                                  _Apaga(key: ObjectKey(v), aoFim: () => setState(() => _velha = null), child: v),
+                                lista,
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      Positioned(
-                        right: 20,
-                        top: 22,
-                        child: _Redondo(
-                          rotulo: 'Fechar calendário',
-                          icone: Icones.fechar,
-                          tamanho: 19,
-                          lado: 44,
-                          cor: const Color(0xffffffff),
-                          aceso: const Color(0xffeef0f4),
-                          sombra: const [
-                            BoxShadow(color: Color.fromRGBO(30, 34, 50, .12), offset: Offset(0, 2), blurRadius: 8),
-                          ],
-                          aoTocar: widget.aoFechar,
-                        ),
+                    ),
+                    Positioned(
+                      right: 20,
+                      top: 22,
+                      child: _Redondo(
+                        rotulo: 'Fechar calendário',
+                        icone: Icones.fechar,
+                        tamanho: 19,
+                        lado: 44,
+                        cor: const Color(0xffffffff),
+                        aceso: const Color(0xffeef0f4),
+                        sombra: const [
+                          BoxShadow(color: Color.fromRGBO(30, 34, 50, .12), offset: Offset(0, 2), blurRadius: 8),
+                        ],
+                        aoTocar: widget.aoFechar,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     },
