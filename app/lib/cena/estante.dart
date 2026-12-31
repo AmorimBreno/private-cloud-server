@@ -489,12 +489,13 @@ class Estante {
       const (0, 1, 0),
       livre: true,
     );
-    if (!b.quebrado)
+    if (!b.quebrado) {
       p.fRobj = _mat(w, _reflexo, (x - w / 2, y, zc), const (1, 0, 0), const (
         0,
         1,
         0,
       ), livre: true);
+    }
     p.fSobj = _mat(
       w,
       t,

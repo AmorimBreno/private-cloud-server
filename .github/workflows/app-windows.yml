@@ -1,0 +1,43 @@
+name: App Windows
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["app/**", ".github/workflows/app-windows.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: app-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Compilar para Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.4
+          channel: stable
+          cache: true
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/nucleo
+        if: hashFiles('app/nucleo/Cargo.toml') != ''
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meu-drive-windows
+          path: app/build/windows/x64/runner/Release
+          retention-days: 7
