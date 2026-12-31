@@ -114,6 +114,8 @@ abstract class Ponte implements RustOpaqueInterface {
 
   Future<void> fixa({required String item, required bool fixado});
 
+  Future<List<ItemArquivo>> fixados();
+
   Future<List<Fonte>> fontes();
 
   Future<Documento> gravaDocumento({

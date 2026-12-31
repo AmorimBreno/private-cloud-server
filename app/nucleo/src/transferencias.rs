@@ -32,6 +32,8 @@ const PEDACO: usize = 128 << 10;
 /// logo antes dele deixa só um instante para outro aparelho se meter no meio.
 const CAUDA: i64 = 64 << 10;
 const JUNTAS: usize = 2;
+/// Quantos arquivos fixados esperam na lista por vez: uma pasta pode ter milhares.
+const FIXADOS_NA_FILA: i64 = 40;
 const PARADO: Duration = Duration::from_secs(60);
 /// Até aqui o arquivo é copiado na hora, e a pessoa pode apagar o original.
 const COPIA_ATE: u64 = 256 << 20;
@@ -297,6 +299,8 @@ impl Nucleo {
                 let q = format!("SELECT {COLUNAS} FROM transferencias t WHERE no=?1 AND sentido='baixa' AND destino IS ?2");
                 let ja = t.query_row(&q, params![no, destino], linha).optional()?;
                 if let Some(l) = ja {
+                    // Agora foi a pessoa que pediu.
+                    t.execute("UPDATE transferencias SET automatica=0 WHERE id=?1", [&l.id])?;
                     if aqui.is_none() && !matches!(l.estado.as_str(), "fila") {
                         t.execute("UPDATE transferencias SET estado='fila',erro=NULL,tentativas=0,feito=0,tamanho=?2,nome=?3 WHERE id=?1", params![l.id, i.tamanho, i.nome])?;
                     }
@@ -439,6 +443,12 @@ impl Nucleo {
             return self.para_lixeira(FONTE.into(), vec![no]).await.map(|_| ());
         }
         let envio = l.envio;
+        if !envio && l.destino.is_none() {
+            let no = no.clone();
+            if let Some(p) = self.banco.le(move |c| cache::fixado_por(c, &no)).await? {
+                return erro(CodigoErro::Recusado, format!("Este arquivo fica sempre aqui por causa da pasta {p}."));
+            }
+        }
         let (lixo, pai) = self
             .banco
             .escreve(move |t| {
@@ -488,7 +498,8 @@ impl Nucleo {
     pub async fn uso_cache(&self) -> Res<UsoCache> {
         let (miniaturas, limite_miniaturas) = self.minis.uso();
         self.banco
-            .le(move |c| {
+            .escreve(move |c| {
+                cache::reve_fixados(c)?;
                 let (arquivos, fixados) = c.query_row("SELECT coalesce(sum(tamanho),0),coalesce(sum(tamanho*fixado),0) FROM cache", [], |l| Ok((l.get(0)?, l.get(1)?)))?;
                 Ok(UsoCache { arquivos, fixados, limite: limite(c)?, miniaturas, limite_miniaturas })
             })
@@ -515,6 +526,15 @@ impl Nucleo {
         self.apara().await
     }
 
+    /// O que descia só por estar fixado e não está mais.
+    fn larga_soltas(&self, v: Vec<Linha>) {
+        for l in v {
+            self.para(&l.id);
+            let _ = std::fs::remove_file(self.parte(&l.no));
+            Avisa(self, l).agora(EstadoTransferencia::Cancelada, None);
+        }
+    }
+
     async fn apara(&self) -> Res<()> {
         let lixo = self.banco.escreve(|t| cache::apara(t, limite(t)?)).await?;
         self.apaga_e_avisa(lixo);
@@ -534,21 +554,36 @@ impl Nucleo {
         Ok(())
     }
 
-    /// O arquivo fixado que ainda não está aqui é baixado por `roda_transferencias`.
+    pub async fn fixados(&self) -> Res<Vec<ItemArquivo>> {
+        self.banco.le(nos::fixados).await
+    }
+
+    /// O que ainda não está aqui é baixado por `roda_transferencias`. Fixar uma
+    /// pasta vale para tudo dentro dela, inclusive o que chegar depois.
     pub async fn fixa(&self, no: String, fixado: bool) -> Res<()> {
-        let pai = self
+        let (pastas, soltas) = self
             .banco
             .escreve(move |t| {
                 let i = nos::item(t, &no)?;
-                if i.tipo == TipoItem::Pasta {
-                    return erro(CodigoErro::NaoSuportado, "Por enquanto só arquivos podem ficar fixados neste aparelho.");
+                let mudou = t.execute(if fixado { "INSERT OR IGNORE INTO fixados(no) VALUES(?1)" } else { "DELETE FROM fixados WHERE no=?1" }, [&no])?;
+                if !fixado && mudou == 0 {
+                    if let Some(p) = cache::fixado_por(t, &no)? {
+                        return erro(CodigoErro::Recusado, format!("Este item fica sempre aqui por causa da pasta {p}."));
+                    }
                 }
-                t.execute(if fixado { "INSERT OR IGNORE INTO fixados(no) VALUES(?1)" } else { "DELETE FROM fixados WHERE no=?1" }, [&no])?;
-                t.execute("UPDATE cache SET fixado=?2 WHERE no=?1", params![no, fixado])?;
-                Ok(i.pai)
+                cache::reve_fixados(t)?;
+                let mut pastas = vec![i.pai];
+                if i.tipo == TipoItem::Pasta {
+                    let mut q = t.prepare_cached("WITH RECURSIVE d(id) AS (SELECT ?1 UNION SELECT n.id FROM nos n JOIN d ON n.pai=d.id WHERE n.pasta=1 AND n.apagado=0) SELECT id FROM d")?;
+                    for p in q.query_map([&no], |l| l.get(0))? {
+                        pastas.push(p?);
+                    }
+                }
+                Ok((pastas, soltas(t)?))
             })
             .await?;
-        self.avisa_pastas(FONTE, [pai]);
+        self.larga_soltas(soltas);
+        self.avisa_pastas(FONTE, pastas);
         self.novidade.notify_one();
         if !fixado {
             self.apara().await?;
@@ -589,26 +624,32 @@ impl Nucleo {
     // ---- quem vai agora
 
     pub(crate) async fn roda_transferencias(&self) -> Res<()> {
-        let v = self
+        let (v, soltas) = self
             .banco
             .escreve(|t| {
                 t.execute("DELETE FROM transferencias WHERE no NOT IN (SELECT id FROM nos)", [])?;
-                t.execute(
-                    "INSERT INTO transferencias(id,sentido,no,nome,caminho,tamanho,criado_em)
-                     SELECT lower(hex(randomblob(16))),'baixa',n.id,n.nome,'',n.tamanho,?1 FROM fixados f JOIN nos n ON n.id=f.no
-                     WHERE n.remoto IS NOT NULL AND n.conteudo_meu=0 AND n.apagado=0 AND n.id NOT IN (SELECT no FROM cache)
-                       AND n.id NOT IN (SELECT no FROM transferencias WHERE sentido='baixa' AND destino IS NULL AND estado<>'pronta')",
-                    [agora()],
-                )?;
+                cache::reve_fixados(t)?;
+                let soltas = soltas(t)?;
+                // Quem falhou também ocupa lugar: sem espaço no disco, não adianta tentar os outros mil.
+                t.prepare_cached(&format!(
+                    "{} INSERT INTO transferencias(id,sentido,no,nome,caminho,tamanho,criado_em,automatica)
+                     SELECT lower(hex(randomblob(16))),'baixa',n.id,n.nome,'',n.tamanho,?1,1 FROM sob JOIN nos n ON n.id=sob.id
+                     WHERE n.pasta=0 AND n.remoto IS NOT NULL AND n.conteudo_meu=0 AND n.apagado=0 AND n.id NOT IN (SELECT no FROM cache)
+                       AND n.id NOT IN (SELECT no FROM transferencias WHERE sentido='baixa' AND destino IS NULL AND estado<>'pronta')
+                     LIMIT max(0,?2-(SELECT count(*) FROM transferencias WHERE automatica=1 AND estado<>'pronta'))",
+                    cache::SOB_FIXADOS
+                ))?
+                .execute([agora(), FIXADOS_NA_FILA])?;
                 let mut q = t.prepare_cached(&format!(
                     "SELECT {COLUNAS} FROM transferencias t JOIN nos n ON n.id=t.no LEFT JOIN nos p ON p.id=n.pai
                      WHERE t.estado='fila' AND n.apagado=0 AND (sentido='baixa' OR n.pai='' OR n.remoto IS NOT NULL OR p.remoto IS NOT NULL)
                      ORDER BY t.criado_em,t.id LIMIT 50"
                 ))?;
                 let v = q.query_map([], linha)?;
-                Ok(v.collect::<Result<Vec<_>, _>>()?)
+                Ok((v.collect::<Result<Vec<_>, _>>()?, soltas))
             })
             .await?;
+        self.larga_soltas(soltas);
         for l in v {
             let juntas = self.ativas.lock().unwrap().values().filter(|a| a.envio == l.envio).count();
             if juntas < JUNTAS {
@@ -1142,6 +1183,17 @@ fn volta_ao_servidor(t: &Connection, no: &str) -> Res<()> {
         [no],
     )?;
     Ok(())
+}
+
+/// Tira da lista o que só descia por estar fixado, e não está mais.
+fn soltas(t: &Connection) -> Res<Vec<Linha>> {
+    let onde = "t.automatica=1 AND t.estado<>'pronta' AND t.no NOT IN (SELECT id FROM sob)";
+    let mut q = t.prepare_cached(&format!("{} SELECT {COLUNAS} FROM transferencias t WHERE {onde}", cache::SOB_FIXADOS))?;
+    let v = q.query_map([], linha)?.collect::<Result<Vec<_>, _>>()?;
+    for l in &v {
+        t.prepare_cached("DELETE FROM transferencias WHERE id=?1")?.execute([&l.id])?;
+    }
+    Ok(v)
 }
 
 /// Tira do banco o que estava no ar pelos itens que saíram.

@@ -194,6 +194,10 @@ impl Ponte {
         let n = self.0.clone();
         faz(async move { n.define_limite(arquivos, miniaturas).await }).await
     }
+    pub async fn fixados(&self) -> Res<Vec<ItemArquivo>> {
+        let n = self.0.clone();
+        faz(async move { n.fixados().await }).await
+    }
     pub async fn fixa(&self, item: String, fixado: bool) -> Res<()> {
         let n = self.0.clone();
         faz(async move { n.fixa(item, fixado).await }).await

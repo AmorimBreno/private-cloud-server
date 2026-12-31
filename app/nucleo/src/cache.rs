@@ -22,13 +22,35 @@ pub fn mudado(p: &Path) -> Option<(i64, i64)> {
     Some((t.as_millis() as i64, m.len() as i64))
 }
 
+/// `fixados` guarda o que a pessoa escolheu; isto dá tudo o que fica por causa
+/// disso, com o que está dentro das pastas.
+pub const SOB_FIXADOS: &str = "WITH RECURSIVE sob(id) AS (
+  SELECT f.no FROM fixados f JOIN nos n ON n.id=f.no WHERE n.apagado=0
+  UNION SELECT n.id FROM nos n JOIN sob ON n.pai=sob.id WHERE n.apagado=0 AND n.anexo=0)";
+
+/// A pasta fixada que faz este item ficar, se não for ele mesmo.
+pub fn fixado_por(c: &Connection, no: &str) -> Res<Option<String>> {
+    Ok(c.prepare_cached(
+        "WITH RECURSIVE acima(id) AS (SELECT pai FROM nos WHERE id=?1 UNION SELECT n.pai FROM nos n JOIN acima ON n.id=acima.id)
+         SELECT n.nome FROM acima JOIN fixados f ON f.no=acima.id JOIN nos n ON n.id=f.no WHERE n.apagado=0 LIMIT 1",
+    )?
+    .query_row([no], |l| l.get(0))
+    .optional()?)
+}
+
+/// Itens entram e saem das pastas fixadas: põe a marca do cache em dia.
+pub fn reve_fixados(c: &Connection) -> Res<()> {
+    c.prepare_cached(&format!("{SOB_FIXADOS} UPDATE cache SET fixado=(no IN (SELECT id FROM sob)) WHERE fixado<>(no IN (SELECT id FROM sob))"))?.execute([])?;
+    Ok(())
+}
+
 pub fn guarda(c: &Connection, no: &str, caminho: &str, hash: Option<&str>) -> Res<()> {
     let Some((quando, tamanho)) = mudado(Path::new(caminho)) else { return Ok(()) };
     let antes: Option<f64> = c.query_row("SELECT peso FROM cache WHERE no=?1", [no], |l| l.get(0)).optional()?;
     c.execute(
         "INSERT OR REPLACE INTO cache(no,caminho,tamanho,hash,peso,fixado,mudado)
-         VALUES(?1,?2,?3,?4,?5,EXISTS(SELECT 1 FROM fixados WHERE no=?1),?6)",
-        params![no, caminho, tamanho, hash, peso(antes, agora()), quando],
+         VALUES(?1,?2,?3,?4,?5,EXISTS(SELECT 1 FROM fixados WHERE no=?1) OR ?7,?6)",
+        params![no, caminho, tamanho, hash, peso(antes, agora()), quando, fixado_por(c, no)?.is_some()],
     )?;
     Ok(())
 }
@@ -51,9 +73,10 @@ pub fn solta(c: &Connection, nos: &[String]) -> Res<Vec<PathBuf>> {
 }
 
 /// Solta os de menor peso até caber em `limite`. Fixado e o que espera envio
-/// não saem; arquivo que
-/// outro programa mudou e ainda não subiu também não.
+/// não saem; arquivo que outro programa mudou e ainda não subiu também
+/// não.
 pub fn apara(c: &Connection, limite: i64) -> Res<Vec<PathBuf>> {
+    reve_fixados(c)?;
     let mut total: i64 = c.query_row("SELECT coalesce(sum(tamanho),0) FROM cache WHERE fixado=0", [], |l| l.get(0))?;
     if total <= limite {
         return Ok(vec![]);

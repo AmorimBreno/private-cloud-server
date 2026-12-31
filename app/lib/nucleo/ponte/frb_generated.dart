@@ -72,7 +72,7 @@ class PonteNucleo
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1944602133;
+  int get rustContentHash => -2048662134;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -226,6 +226,8 @@ abstract class PonteNucleoApi extends BaseApi {
     required String item,
     required bool fixado,
   });
+
+  Future<List<ItemArquivo>> crateApiPonteFixados({required Ponte that});
 
   Future<List<Fonte>> crateApiPonteFontes({required Ponte that});
 
@@ -1438,7 +1440,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   );
 
   @override
-  Future<List<Fonte>> crateApiPonteFontes({required Ponte that}) {
+  Future<List<ItemArquivo>> crateApiPonteFixados({required Ponte that}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -1451,6 +1453,37 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
             generalizedFrbRustBinding,
             serializer,
             funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_item_arquivo,
+          decodeErrorData: sse_decode_erro,
+        ),
+        constMeta: kCrateApiPonteFixadosConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPonteFixadosConstMeta =>
+      const TaskConstMeta(debugName: "Ponte_fixados", argNames: ["that"]);
+
+  @override
+  Future<List<Fonte>> crateApiPonteFontes({required Ponte that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1489,7 +1522,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1527,7 +1560,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1566,7 +1599,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1603,7 +1636,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1636,7 +1669,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 35,
             port: port_,
           );
         },
@@ -1681,7 +1714,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1714,7 +1747,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1749,7 +1782,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1795,7 +1828,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1836,7 +1869,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1877,7 +1910,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1916,7 +1949,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 42,
             port: port_,
           );
         },
@@ -1946,7 +1979,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 42)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 43)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1976,7 +2009,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 43,
+            funcId: 44,
             port: port_,
           );
         },
@@ -2007,7 +2040,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 45,
             port: port_,
           );
         },
@@ -2038,7 +2071,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 46,
             port: port_,
           );
         },
@@ -2079,7 +2112,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 46,
+            funcId: 47,
             port: port_,
           );
         },
@@ -2118,7 +2151,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 47,
+            funcId: 48,
             port: port_,
           );
         },
@@ -2158,7 +2191,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 49,
             port: port_,
           );
         },
@@ -2197,7 +2230,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 50,
             port: port_,
           );
         },
@@ -2234,7 +2267,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 50,
+            funcId: 51,
             port: port_,
           );
         },
@@ -2268,7 +2301,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 51,
+            funcId: 52,
             port: port_,
           );
         },
@@ -2299,7 +2332,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 52,
+            funcId: 53,
             port: port_,
           );
         },
@@ -2327,7 +2360,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 53)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 54)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_box_autoadd_sessao,
@@ -2360,7 +2393,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 54,
+            funcId: 55,
             port: port_,
           );
         },
@@ -2393,7 +2426,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 55,
+            funcId: 56,
             port: port_,
           );
         },
@@ -2426,7 +2459,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 56,
+            funcId: 57,
             port: port_,
           );
         },
@@ -2466,7 +2499,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 57,
+            funcId: 58,
             port: port_,
           );
         },
@@ -2499,7 +2532,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 58,
+            funcId: 59,
             port: port_,
           );
         },
@@ -2526,7 +2559,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 59,
+            funcId: 60,
             port: port_,
           );
         },
@@ -2553,7 +2586,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 60,
+            funcId: 61,
             port: port_,
           );
         },
@@ -2580,7 +2613,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 61,
+            funcId: 62,
             port: port_,
           );
         },
@@ -2607,7 +2640,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 62,
+            funcId: 63,
             port: port_,
           );
         },
@@ -2634,7 +2667,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 63,
+            funcId: 64,
             port: port_,
           );
         },
@@ -5743,6 +5776,9 @@ class PonteImpl extends RustOpaque implements Ponte {
       .instance
       .api
       .crateApiPonteFixa(that: this, item: item, fixado: fixado);
+
+  Future<List<ItemArquivo>> fixados() =>
+      PonteNucleo.instance.api.crateApiPonteFixados(that: this);
 
   Future<List<Fonte>> fontes() =>
       PonteNucleo.instance.api.crateApiPonteFontes(that: this);

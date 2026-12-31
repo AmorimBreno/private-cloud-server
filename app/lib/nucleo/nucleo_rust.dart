@@ -339,10 +339,8 @@ class _Cache implements CacheArquivos {
       _erros(() => _n._p.defineLimite(arquivos: arquivos, miniaturas: miniaturas));
   @override
   Future<void> fixa(String item, bool fixado) => _erros(() => _n._p.fixa(item: item, fixado: fixado));
-
-  // TODO(nucleo): o Rust ainda não lista os fixados nem fixa pastas.
   @override
-  Future<List<ItemArquivo>> fixados() async => const [];
+  Future<List<ItemArquivo>> fixados() async => (await _erros(_n._p.fixados)).map(_item).toList();
   @override
   Future<void> limpa() => _erros(_n._p.limpaCache);
 }
@@ -479,6 +477,7 @@ class _Lixeira implements Lixeira {
             somaEm: _data(i.somaEm),
             onde: i.onde,
             hash: i.hash,
+            estilo: _mapa(i.estilo),
           ),
       ],
       bytes: c.bytes,

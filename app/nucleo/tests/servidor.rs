@@ -860,3 +860,82 @@ async fn edicao_de_ultima_hora_nao_se_perde() {
     a.fecha().await;
     b.fecha().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pasta_sempre_aqui() {
+    let Some(s) = alvo() else { return };
+    let _v = VEZ.lock().await;
+    let d = tempfile::tempdir().unwrap();
+    let a = aparelho(&s, &d.path().join("a"), "A").await;
+    let b = aparelho(&s, &d.path().join("b"), "B").await;
+    let f = d.path().join("f.bin");
+    let envia = async |nome: String, pai: &str, bytes: usize| {
+        std::fs::write(&f, vec![7u8; bytes]).unwrap();
+        a.envia(f.to_string_lossy().into(), pai.into(), Some(nome)).await.unwrap().id
+    };
+    let pasta = a.cria_pasta(SRV.into(), "".into(), format!("Viagem {}", novo()), None).await.unwrap().id;
+    let sub = a.cria_pasta(SRV.into(), pasta.clone(), "Dia 1".into(), None).await.unwrap().id;
+    let mut dentro = vec![];
+    // Mais do que cabe de uma vez na lista de transferências.
+    for i in 0..45 {
+        dentro.push(envia(format!("{i}.bin"), &sub, 10).await);
+    }
+    let direto = envia("direto.bin".into(), &pasta, 1000).await;
+    let fora = envia(format!("{}.bin", novo()), "", 500).await;
+    let estado = async |id: &str| b.item(SRV.into(), id.into()).await.unwrap().estado;
+    tudo_em_dia(&[&a, &b]).await;
+
+    b.fixa(pasta.clone(), true).await.unwrap();
+    ate("tudo dentro descer", 60, || async {
+        for id in dentro.iter().chain([&direto]) {
+            if estado(id).await != EstadoLocal::Fixado {
+                return None;
+            }
+        }
+        Some(())
+    })
+    .await;
+    let v = b.fixados().await.unwrap();
+    assert_eq!((v.len(), v[0].id.as_str(), v[0].tamanho, v[0].estado), (1, pasta.as_str(), 1450, EstadoLocal::Fixado));
+    // O que chega depois também desce, e o que é de fora continua fora.
+    let depois = envia("depois.bin".into(), &sub, 50).await;
+    em_dia(&a).await;
+    ate("o que chegou depois", 30, || async {
+        b.tenta().await.unwrap();
+        (b.item(SRV.into(), depois.clone()).await.ok()?.estado == EstadoLocal::Fixado).then_some(())
+    })
+    .await;
+    b.abre_arquivo(SRV.into(), fora.clone(), true).await.unwrap();
+    let u = b.uso_cache().await.unwrap();
+    assert_eq!((u.fixados, u.arquivos - u.fixados), (1500, 500));
+
+    // Limpar e aperto de espaço só soltam o que não está fixado.
+    b.define_limite(Some(1), None).await.unwrap();
+    b.limpa_cache().await.unwrap();
+    assert_eq!((estado(&fora).await, estado(&direto).await, b.uso_cache().await.unwrap().arquivos), (EstadoLocal::SoNaNuvem, EstadoLocal::Fixado, 1500));
+    // Quem sai da pasta deixa de estar fixado; soltar um só, dentro dela, não faz sentido.
+    assert_eq!(b.fixa(direto.clone(), false).await.unwrap_err().codigo, CodigoErro::Recusado);
+    b.move_itens(SRV.into(), vec![depois.clone()], "".into()).await.unwrap();
+    assert_eq!(b.uso_cache().await.unwrap().fixados, 1450);
+
+    // Soltar a pasta libera, menos o que foi fixado à parte.
+    b.fixa(direto.clone(), true).await.unwrap();
+    assert_eq!(b.fixados().await.unwrap().len(), 2);
+    b.fixa(pasta.clone(), false).await.unwrap();
+    assert_eq!((estado(&direto).await, estado(&dentro[0]).await, estado(&pasta).await), (EstadoLocal::Fixado, EstadoLocal::SoNaNuvem, EstadoLocal::Local));
+    assert_eq!(b.uso_cache().await.unwrap().arquivos, 1000);
+
+    // Soltar no meio para o que ainda vinha.
+    b.liga_rede(false);
+    ate("B sem rede", 10, || async { (b.estado().conexao == Conexao::Desconectado).then_some(()) }).await;
+    b.fixa(pasta.clone(), true).await.unwrap();
+    b.fixa(pasta.clone(), false).await.unwrap();
+    b.liga_rede(true);
+    em_dia(&b).await;
+    assert!(b.transferencias().await.unwrap().iter().all(|t| t.estado == EstadoTransferencia::Pronta));
+    assert_eq!(estado(&dentro[0]).await, EstadoLocal::SoNaNuvem);
+    a.para_lixeira(SRV.into(), vec![pasta, fora, depois]).await.unwrap();
+    em_dia(&a).await;
+    a.fecha().await;
+    b.fecha().await;
+}

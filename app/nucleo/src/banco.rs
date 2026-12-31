@@ -86,13 +86,15 @@ CREATE TABLE IF NOT EXISTS estilos_apagados(id TEXT PRIMARY KEY, estilo TEXT NOT
 ";
 
 /// O que veio depois da primeira versão do banco. Repetir não faz mal.
-const COLUNAS_NOVAS: [(&str, &str, &str); 5] = [
+const COLUNAS_NOVAS: [(&str, &str, &str); 6] = [
     ("conflitos", "minha_em", "INTEGER"),
     ("conflitos", "deles_em", "INTEGER"),
     ("conflitos", "aparelho", "TEXT"),
     ("conflitos", "aparelho_id", "TEXT"),
     // Que versão o servidor tinha quando a edição daqui começou.
     ("transferencias", "base_versao", "INTEGER"),
+    // Pedida por algo fixado, e não pela pessoa: some se ela soltar.
+    ("transferencias", "automatica", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 fn atualiza(c: &mut Connection) -> Res<()> {

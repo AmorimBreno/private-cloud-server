@@ -95,6 +95,9 @@ void main() {
     expect((t.item, t.estado), (i.id, EstadoTransferencia.esperandoRede));
     final p = (await n.sincronia.pendentes()).single;
     expect((p.descricao, p.acao, p.nome, p.onde), ('Enviar a.txt', AcaoPendente.envia, 'a.txt', ''));
+    await n.cache.fixa(i.id, true);
+    expect((await n.cache.fixados()).single.id, i.id);
+    expect(((await n.cache.uso()).arquivos, (await n.cache.uso()).fixados), (0, 2));
     await n.transferencias.cancela(t.id);
     expect((await n.arquivos.lista(Arquivos.servidor, '')).total, 0);
     await n.cache.defineLimite(arquivos: 1000);
@@ -119,7 +122,7 @@ void main() {
     await expectLater(n.conta.situacao('127.0.0.1:${http.port}'), erro(CodigoErro.naoSuportado));
     await http.close(force: true);
     final l = await n.lixeira.lista();
-    expect((l.itens, l.daRede), (isEmpty, false));
+    expect((l.itens.length, l.daRede), (0, false));
     await expectLater(n.aparelhos.lista(), erro(CodigoErro.semConta));
     await expectLater(
       n.atualizacoes.baixa(const VersaoNova(id: 'x', versao: '9', bytes: 1)).toList(),
@@ -158,7 +161,7 @@ void main() {
     expect((lixo.single.tipo, lixo.single.tamanho), (TipoLixo.arquivo, 3000000));
     final mudouLixo = n.lixeira.observa().first;
     final feito = await n.lixeira.excluiDeVez(lixo);
-    expect((feito.feitos, feito.falhas), ([i.id], isEmpty));
+    expect((feito.feitos.single, feito.falhas.length), (i.id, 0));
     await mudouLixo.timeout(const Duration(seconds: 5));
     final este = (await n.aparelhos.lista()).first;
     expect((este.nome, este.este, este.versao), ('Ponte', true, versaoDoApp));

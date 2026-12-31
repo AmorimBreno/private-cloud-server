@@ -404,7 +404,14 @@ impl Nucleo {
     pub async fn move_itens(&self, fonte: String, ids: Vec<String>, para: String) -> Res<ResultadoItens> {
         let destino = para.clone();
         let (r, mut pastas) = if fonte == FONTE {
-            self.banco.escreve(move |t| nos::move_(t, &ids, &para)).await?
+            self.banco
+                .escreve(move |t| {
+                    let r = nos::move_(t, &ids, &para)?;
+                    // Pode ter entrado numa pasta fixada, ou saído.
+                    crate::cache::reve_fixados(t)?;
+                    Ok(r)
+                })
+                .await?
         } else {
             let pais = ids.iter().map(|i| i.rsplit_once('/').map_or("", |p| p.0).to_string()).collect();
             (self.no_disco(&fonte, move |l| l.copia_ou_move(&ids, &para, true)).await?, pais)
