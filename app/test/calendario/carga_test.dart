@@ -76,5 +76,5 @@ void main() {
       relata('vista ${p.c.vista.nome}');
     }
     expect(t.takeException(), isNull);
-  });
+  }, semanticsEnabled: false);
 }

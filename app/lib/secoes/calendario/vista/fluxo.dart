@@ -14,13 +14,19 @@ import '../../../movimento/pecas/base.dart';
 import '../cartoes/base.dart';
 import '../cartoes/cartao.dart';
 import 'controle.dart';
+import 'cota.dart';
 import 'folha.dart';
+import 'teclado.dart';
+import 'passagem.dart' show RenderNumero;
 
 /// O lugar dos cartões de uma vista. Antes de mudar a arrumação chame [mede]:
 /// cada um desliza de onde estava, o novo entra e o que sai apaga.
 class Fluxo {
   final raiz = GlobalKey();
   final itens = <String, RenderMarcado>{};
+
+  /// Os números gigantes à vista, por dia.
+  final numeros = <String, RenderNumero>{};
   final _molas = <String, Mola>{};
   final fantasmas = ValueNotifier<List<Fantasma>>(const []);
   Map<String, Rect>? _de;
@@ -128,6 +134,24 @@ class Fluxo {
     });
   }
 
+  /// O lugar de uma marca, mesmo escondida.
+  Rect? lugarDaMarca(String k) {
+    final r = itens[k];
+    return r == null || !r.attached || !r.hasSize ? null : r.localToGlobal(Offset.zero) & r.size;
+  }
+
+  /// A marca do cartão de um evento; se houver várias, a mais perto de [de].
+  String? marcaDe(String id, Rect? de) {
+    String? m;
+    var longe = double.infinity;
+    for (final MapEntry(key: k, value: r) in itens.entries) {
+      if (r.id != id || !r.attached || !r.hasSize) continue;
+      final d = de == null ? 0.0 : (r.localToGlobal(Offset.zero) - de.topLeft).distance;
+      if (d < longe) (m, longe) = (k, d);
+    }
+    return m;
+  }
+
   /// O retângulo na janela do cartão de um evento.
   (Rect, String)? lugar(String id) {
     for (final MapEntry(key: k, value: r) in itens.entries) {
@@ -171,7 +195,8 @@ class Fantasmas extends StatelessWidget {
             for (final f in l)
               Positioned.fromRect(
                 key: ObjectKey(f),
-                rect: f.onde,
+                // a medida passou por uma matriz: a folga cobre o arredondamento
+                rect: f.onde.topLeft & (f.onde.size + const Offset(.01, .01)),
                 child: Movido(
                   repinta: f.mola,
                   opacidade: () => (f.mola.visto[0] / 100).clamp(0, 1),
@@ -195,19 +220,23 @@ class Marcado extends SingleChildRenderObjectWidget {
     required this.id,
     this.dado,
     this.alfa = 1,
+    this.raio = 8,
     super.child,
   });
   final Fluxo fluxo;
   final String k, id;
+  final double raio;
 
   /// O que mostrar enquanto ele se apaga.
   final Widget Function()? dado;
   final double alfa;
 
   @override
-  RenderMarcado createRenderObject(BuildContext context) => RenderMarcado(fluxo, k, id, dado, alfa);
+  RenderMarcado createRenderObject(BuildContext context) => RenderMarcado(fluxo, k, id, dado, alfa)..raio = raio;
   @override
-  void updateRenderObject(BuildContext context, RenderMarcado renderObject) => renderObject.muda(k, id, dado, alfa);
+  void updateRenderObject(BuildContext context, RenderMarcado renderObject) => renderObject
+    ..raio = raio
+    ..muda(k, id, dado, alfa);
 }
 
 class RenderMarcado extends RenderMovido {
@@ -222,7 +251,7 @@ class RenderMarcado extends RenderMovido {
   final Fluxo fluxo;
   String k, id;
   Widget Function()? dado;
-  double alfa;
+  double alfa, raio = 8;
   Mola? pulo;
 
   void muda(String novo, String novoId, Widget Function()? d, double a) {
@@ -286,6 +315,11 @@ class Alvo {
 }
 
 /// A vista em volta dos cartões: quem manda, onde estão e quem desceu.
+/// Uma vista que tem cartões no [Fluxo].
+abstract interface class TemCenario {
+  Cenario get cena;
+}
+
 class Cenario {
   Cenario(this.c);
   final ControleCalendario c;
@@ -551,7 +585,7 @@ class CartaoVivo extends StatefulWidget {
   State<CartaoVivo> createState() => _CartaoVivoState();
 }
 
-class _CartaoVivoState extends State<CartaoVivo> {
+class _CartaoVivoState extends State<CartaoVivo> with MontaAosPoucos {
   late final _foco = FocusNode(debugLabel: 'cartao', skipTraversal: widget.pulaTab);
   bool _em = false, _aceso = false;
   static (String, DateTime)? _ultimo;
@@ -615,6 +649,41 @@ class _CartaoVivoState extends State<CartaoVivo> {
   @override
   Widget build(BuildContext context) {
     final e = widget.e;
+    // o cartão inteiro tem a altura do que há nele: quem o reparte é o dia
+    if (widget.tamanho != Tamanho.cheio && !podeMontar) {
+      return Marcado(
+        fluxo: widget.cena.fluxo,
+        k: widget.k,
+        id: e.id,
+        raio: widget.raio,
+        alfa: widget.vaga ? .42 * widget.alfa : widget.alfa,
+        dado: () => Cartao(e, c.loja, widget.tamanho, pedaco: widget.pedaco),
+        child: DecoratedBox(
+          decoration: BoxDecoration(color: tonsCartao(e.cor).fundo, borderRadius: BorderRadius.circular(widget.raio)),
+        ),
+      );
+    }
+    // o véu do mês vizinho muda muito e não refaz o que está dentro
+    final marca = (e, widget.novo, widget.vaga, _em, _aceso, widget.tamanho, widget.pedaco, widget.raio, widget.vivo);
+    if (marca != _marca || widget.tecla != null) {
+      _marca = marca;
+      _dentro = _monta(e);
+    }
+    return Marcado(
+      fluxo: widget.cena.fluxo,
+      k: widget.k,
+      id: e.id,
+      raio: widget.raio,
+      alfa: widget.vaga ? .42 * widget.alfa : widget.alfa,
+      dado: () => Cartao(e, c.loja, widget.tamanho, pedaco: widget.pedaco),
+      child: _dentro!,
+    );
+  }
+
+  Object? _marca;
+  Widget? _dentro;
+
+  Widget _monta(Evento e) {
     Widget f = Cartao(e, c.loja, widget.tamanho, pedaco: widget.pedaco, vivo: widget.vivo);
     if (widget.novo || widget.vaga) {
       f = IgnorePointer(child: f);
@@ -666,7 +735,7 @@ class _CartaoVivoState extends State<CartaoVivo> {
         focusNode: _foco,
         onKeyEvent: _tecla,
         onFocusChange: (_) {
-          final a = _foco.hasPrimaryFocus && FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+          final a = _foco.hasPrimaryFocus && PeloTeclado.vale.value;
           if (a != _aceso) setState(() => _aceso = a);
         },
         child: Semantics(
@@ -678,14 +747,7 @@ class _CartaoVivoState extends State<CartaoVivo> {
         ),
       );
     }
-    return Marcado(
-      fluxo: widget.cena.fluxo,
-      k: widget.k,
-      id: e.id,
-      alfa: widget.vaga ? .42 * widget.alfa : widget.alfa,
-      dado: () => Cartao(e, c.loja, widget.tamanho, pedaco: widget.pedaco),
-      child: f,
-    );
+    return f;
   }
 }
 

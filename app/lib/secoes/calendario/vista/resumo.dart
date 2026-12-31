@@ -5,6 +5,7 @@ import '../cartoes/base.dart';
 import '../cartoes/cartao.dart';
 import 'controle.dart';
 import 'fluxo.dart';
+import 'passagem.dart';
 import 'grade_conta.dart';
 
 /// 'em 40 min', 'em 2h', 'agora, até 11h', 'amanhã, 15h'
@@ -39,8 +40,15 @@ class ResumoDoDia extends StatelessWidget {
   Widget build(BuildContext context) {
     final hoje = d == Agora.hoje, tam = (largura * .19).clamp(116.0, 216.0), nome = (largura * .019).clamp(16.0, 20.0);
     final evs = [for (final e in c.loja.dia(d)) if (naFaixa(e)) e];
-    return SingleChildScrollView(
-      padding: const EdgeInsets.only(top: 4, bottom: 28),
+    return ShaderMask(
+      shaderCallback: (z) => LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        stops: [0, 12 / z.height, 1 - 40 / z.height, 1],
+        colors: const [Color(0x00ffffff), branco, branco, Color(0x00ffffff)],
+      ).createShader(z),
+      child: SingleChildScrollView(
+      padding: const EdgeInsets.only(top: 10, bottom: 40),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -53,7 +61,12 @@ class ResumoDoDia extends StatelessWidget {
                 Flexible(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Rola('${diaDo(d)}', estilo: figtree(tam, peso: 800, espaco: -.075, altura: .9)),
+                    child: NumeroGigante(
+                      cena.fluxo,
+                      d,
+                      estilo: figtree(tam, peso: 800, espaco: -.075, altura: .9),
+                      child: Rola('${diaDo(d)}', estilo: figtree(tam, peso: 800, espaco: -.075, altura: .9)),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -89,6 +102,7 @@ class ResumoDoDia extends StatelessWidget {
             ),
         ],
       ),
+    ),
     );
   }
 }

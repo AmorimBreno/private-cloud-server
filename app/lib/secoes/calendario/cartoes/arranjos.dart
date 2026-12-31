@@ -38,7 +38,8 @@ class _RenderLado extends RenderBox
     d.layout(BoxConstraints(minWidth: fixa ? larguraMax : 0, maxWidth: larguraMax), parentUsesSize: true);
     final wd = d.size.width;
     e.layout(BoxConstraints(minWidth: w - wd, maxWidth: w - wd, minHeight: d.size.height), parentUsesSize: true);
-    final h = math.max(e.size.height, d.size.height);
+    // a folga cobre a sobra de arredondamento da segunda conta
+    final h = math.max(e.size.height, d.size.height) + .01;
     if (e.size.height != h) e.layout(BoxConstraints.tight(Size(w - wd, h)), parentUsesSize: true);
     if (d.size.height != h) d.layout(BoxConstraints.tight(Size(wd, h)), parentUsesSize: true);
     (d.parentData! as _Dados).offset = Offset(w - wd, 0);

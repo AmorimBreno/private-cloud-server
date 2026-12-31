@@ -55,7 +55,11 @@ class Nota {
   String? get cor => corpo['cor'] as String?;
   String get criada => corpo['criada'] as String? ?? '';
   String get mod => corpo['mod'] as String? ?? '';
-  Mapa get props => (corpo['props'] as Map?)?.cast() ?? const {};
+  Mapa get props => switch (corpo['props']) {
+    final Mapa m => m,
+    final Map m => m.cast(),
+    _ => const {},
+  };
   Doc get doc => switch (corpo['doc']) {
     final Doc d => d,
     final v => corpo['doc'] = leDoc(v),

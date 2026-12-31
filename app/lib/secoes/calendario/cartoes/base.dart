@@ -701,8 +701,9 @@ class _Destino extends PathProxy {
 
 /// O que o calendário pede ao resto do app. O que vier nulo não tem botão.
 class Ligacoes extends InheritedWidget {
-  const Ligacoes({super.key, this.aoAbrirPagina, this.aoAbrirObra, this.aoAbrirLink, required super.child});
+  const Ligacoes({super.key, this.aoAbrirPagina, this.aoAbrirObra, this.aoAbrirLink, this.imagem, required super.child});
   final void Function(String id)? aoAbrirPagina, aoAbrirObra, aoAbrirLink;
+  final ImageProvider? Function(String ref)? imagem;
   static Ligacoes? de(BuildContext c) => c.dependOnInheritedWidgetOfExactType<Ligacoes>();
   @override
   bool updateShouldNotify(Ligacoes v) =>

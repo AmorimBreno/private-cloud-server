@@ -206,6 +206,7 @@ class _VistaEstanteState extends State<VistaEstante>
       _motor?.geral
         ?..cancelaArrasto()
         ..saiu();
+      _motor?.pintor?.descansa();
       _bandeja.value = false;
       _guarda();
     }

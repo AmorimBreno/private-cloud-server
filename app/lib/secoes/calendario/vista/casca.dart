@@ -3,10 +3,8 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/widgets.dart';
 
-import '../../../movimento/mola.dart';
 import '../../../movimento/pecas/pecas.dart' show Pilula, PilulaAlvo, Rola;
 import '../cartoes/base.dart';
-import '../cartoes/cartao.dart';
 import 'agenda.dart';
 import 'aviso.dart';
 import 'busca.dart';
@@ -15,9 +13,11 @@ import 'folha.dart';
 import 'grade.dart';
 import 'janela.dart';
 import 'mes.dart';
+import 'passagem.dart';
 import 'pecas.dart';
+import 'teclado.dart';
 
-const _topo = 76.0;
+const _topo = topoDaVista;
 
 /// A seção na tela: o cabeçalho, a vista e o que abre por cima.
 class CascaDoCalendario extends StatefulWidget {
@@ -28,24 +28,12 @@ class CascaDoCalendario extends StatefulWidget {
   State<CascaDoCalendario> createState() => CascaDoCalendarioState();
 }
 
-/// Uma vista montada, à mostra ou saindo.
-class _Posta {
-  _Posta(this.vista, double de) : m = Mola([de], rigidez: const Rigidez(215, 28), eps: .001);
-  final Vista vista;
-  final Mola m;
-  final chave = GlobalKey();
-
-  /// Entra de perto (escala menor que 1) ou de longe; ou de lado.
-  double escala = 1, dx = 0;
-  Offset foco = Offset.zero;
-}
-
 class CascaDoCalendarioState extends State<CascaDoCalendario> {
   ControleCalendario get c => widget.c;
   final _minuto = ValueNotifier<int>(Agora.minuto);
-  late final _vistas = <_Posta>[_Posta(c.vista, 1)];
-  final _voo = Mola([1], rigidez: const Rigidez(250, 29), eps: .001);
-  List<(Evento, Rect, Rect)> _voam = const [];
+  late final _vistas = <Posta>[Posta(c.vista, 1)];
+  late Posta _em = _vistas.first;
+  final _voos = Voos();
   final _palco = GlobalKey();
   Timer? _tique;
   String _hoje = Agora.hoje;
@@ -56,6 +44,7 @@ class CascaDoCalendarioState extends State<CascaDoCalendario> {
   void initState() {
     super.initState();
     _d = c.d;
+    PeloTeclado.liga();
     c.addListener(_muda);
     WidgetsBinding.instance.addPostFrameCallback((_) => _liga());
   }
@@ -78,100 +67,185 @@ class CascaDoCalendarioState extends State<CascaDoCalendario> {
   @override
   void dispose() {
     _tique?.cancel();
+    PeloTeclado.desliga();
     c.removeListener(_muda);
     c.viva = null;
     for (final v in _vistas) {
       v.m.dispose();
     }
-    _voo.dispose();
+    _voos.dispose();
     _minuto.dispose();
     super.dispose();
   }
 
   void _liga() {
-    final s = _vistas.last.chave.currentState;
+    final s = _em.chave.currentState;
     if (s is VistaViva) c.viva = s as VistaViva;
   }
+
+  RenderBox get _caixa => _palco.currentContext!.findRenderObject()! as RenderBox;
+
+  /// Quanto maior, mais perto: do mês para o dia a gente entra; de volta, sai.
+  static int _perto(Vista v) => v == Vista.agenda ? 0 : v.index + 1;
 
   void _muda() {
     if (!mounted) return;
     _dir = c.d.compareTo(_d) >= 0 ? 1 : -1;
     _d = c.d;
-    if (_vistas.last.vista == c.vista) return setState(() {});
-    final velha = _vistas.last, seco = calmo(context);
-    final nova = _Posta(c.vista, 0);
-    final caixa = _palco.currentContext!.findRenderObject()! as RenderBox;
-    final de = c.viva?.lugarDoDia(c.d);
-    final meio = de == null ? caixa.size.center(Offset.zero) : caixa.globalToLocal(de.center);
-    if (velha.vista == Vista.agenda || nova.vista == Vista.agenda) {
-      final s = nova.vista == Vista.agenda ? 1 : -1;
-      nova.dx = 22.0 * s;
-      velha.dx = -22.0 * s;
-    } else {
-      final perto = nova.vista.index > velha.vista.index;
-      nova.escala = perto ? .93 : 1.06;
-      velha.escala = perto ? 1.06 : .93;
-      nova.foco = velha.foco = meio;
+    if (_em.vista == c.vista) return setState(() {});
+    final velha = _em, seco = calmo(context), meio = _vistas.any((p) => p.m.anda);
+    var nova = _vistas.where((p) => p.vista == c.vista).firstOrNull;
+    final ja = nova != null;
+    nova ??= Posta(c.vista, 0);
+    if (ja) (nova.chave.currentState! as VistaViva).vai(c.d);
+    _em = nova;
+
+    final volta = ja && velha.par == nova && nova.par == velha;
+    final entra = _perto(nova.vista) > _perto(velha.vista), perto = entra ? nova : velha;
+    if (!volta) {
+      final j = _perto(nova.vista) > 0 && _perto(velha.vista) > 0 ? _janela(perto.vista, entra ? velha : null) : null;
+      final solta = meio && velha.y < .97;
+      final s = (nova.vista.index - velha.vista.index).sign;
+      Modo modo(Posta p, int s) => j == null ? ModoLado(s) : p == perto ? ModoJanela(j) : ModoFoco(j.center);
+      solta ? _congela(velha) : velha.modo = modo(velha, -s);
+      nova.modo = !ja
+          ? modo(nova, s)
+          : nova.y > .05 && nova.modo is! ModoSome
+          ? nova.modo
+          : ModoLado(s);
+      velha.par = nova;
+      nova.par = velha;
     }
-    final antes = _lugares(velha);
-    setState(() => _vistas.add(nova));
-    velha.m.vai([0], semMovimento: seco).then((b) {
-      if (!b || !mounted) return;
-      setState(() => _vistas.remove(velha));
-      velha.m.dispose();
+    velha.z = velha == perto && _perto(nova.vista) > 0 ? 2 : 1;
+    nova.z = nova == perto || _perto(velha.vista) == 0 ? 3 : 1;
+    for (final p in _vistas) {
+      if (p == velha || p == nova || p.modo is ModoSome) continue;
+      _congela(p);
+      p.z = 0;
+    }
+    final n = nova;
+    setState(() {
+      if (!ja) _vistas.add(n);
     });
-    nova.m.vai([1], semMovimento: seco);
+    n.m.vai([1], semMovimento: seco).then((b) {
+      if (b && mounted && _em == n) setState(() => n.modo = null);
+    });
+    for (final p in [..._vistas]) {
+      if (p == n || (p != velha && p.m.alvo[0] == 0)) continue;
+      p.m.vai([0], semMovimento: seco).then((b) {
+        if (!b || !mounted || _em == p) return;
+        setState(() => _vistas.remove(p));
+        p.m.dispose();
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || _em != n) return;
       _liga();
-      if (!seco && _vistas.last == nova) _voa(antes, _lugares(nova));
+      if (seco) return;
+      _decola(velha, n, meio);
     });
   }
 
-  Map<String, Rect> _lugares(_Posta p) {
-    final f = switch (p.chave.currentState) {
-      final VistaMesState s => s.cena.fluxo,
-      final VistaGradeState s => s.cena.fluxo,
-      final VistaAgendaState s => s.cena.fluxo,
-      _ => null,
-    };
-    final caixa = _palco.currentContext?.findRenderObject() as RenderBox?;
+  void _congela(Posta p) {
+    p.modo = ModoSome(p.y, p.opacidade, p.fundo);
+  }
+
+  /// Os dias da vista de perto, onde eles estão na de longe. Quando a de longe
+  /// ainda vai nascer, o lugar é o que ela terá: o mês se sabe de cor.
+  Rect? _janela(Vista perto, Posta? longe) {
+    final caixa = _caixa, p = Size(caixa.size.width, caixa.size.height - _topo);
+    final (a, z) = perto.per(c.d);
+    Rect? u;
+    if (longe != null) {
+      final s = longe.chave.currentState! as VistaViva;
+      for (var i = 0; i <= entreDias(a, z); i++) {
+        final d = mais(a, i), r = s is VistaGradeState ? s.colunaDoDia(d) : s.lugarDoDia(d);
+        if (r != null) u = u?.expandToInclude(r) ?? r;
+      }
+      if (u == null) return null;
+      u = (caixa.globalToLocal(u.topLeft) & u.size).shift(const Offset(0, -_topo));
+    } else {
+      u = c.vista == Vista.mes ? VistaMesState.lugarDosDias(p, c.d, a, z) : VistaGradeState.colunaNaSemana(p, a);
+    }
+    u = u.intersect(Offset.zero & p);
+    return u.width < 8 || u.height < 8 ? null : u;
+  }
+
+  Map<String, Pouso> _lugares(Posta p) {
+    final f = p.fluxo, caixa = _caixa;
     final z = f?.raiz.currentContext?.findRenderObject() as RenderBox?;
-    if (f == null || caixa == null || z == null) return const {};
-    final tela = Offset.zero & caixa.size;
+    if (f == null || z == null) return const {};
+    final topo = p.vista == Vista.agenda ? 0.0 : _topo;
+    final tela = Rect.fromLTRB(0, _topo, caixa.size.width, caixa.size.height).inflate(1);
     return {
-      for (final r in f.itens.values)
-        if (r.attached && r.hasSize && !r.id.startsWith('rascunho'))
+      for (final MapEntry(key: k, value: r) in f.itens.entries)
+        if (r.attached && r.hasSize && !r.size.isEmpty && !r.id.startsWith('rascunho'))
           // na régua da própria vista, sem a escala da entrada
-          if (r.localToGlobal(Offset(0, p.vista == Vista.agenda ? 0 : _topo), ancestor: z) & r.size case final q
-              when q.overlaps(tela))
-            r.id: q,
+          if (r.localToGlobal(Offset(0, topo), ancestor: z) & r.size case final q)
+            if (q.intersect(tela) case final i when i.width > 0 && i.height > 0 && i.width * i.height > q.width * q.height * .97)
+              r.id: (k: k, r: q, raio: min(r.raio, q.height / 2), alfa: r.alfa),
     };
   }
 
-  /// Os cartões que estão nas duas vistas vão de um lugar ao outro.
-  void _voa(Map<String, Rect> de, Map<String, Rect> para) {
-    final l = [
-      for (final MapEntry(key: id, value: r) in de.entries)
-        if (para[id] case final q?) if (c.loja.evento(id) case final e?) (e, r, q),
-    ].take(40).toList();
-    if (l.isEmpty) return;
-    setState(() => _voam = l);
-    _voo.x[0] = _voo.visto[0] = 0;
-    _voo.vai([1]).then((b) {
-      if (b && mounted) setState(() => _voam = const []);
-    });
+  /// Os cartões e o número que estão nas duas vistas vão de um lugar ao outro.
+  void _decola(Posta velha, Posta nova, bool meio) {
+    final antes = _lugares(velha), depois = _lugares(nova);
+    final vao = {for (final id in depois.keys) if (antes.containsKey(id) || _voos.tem(id)) id}.take(40).toSet();
+    _voos.larga(vao);
+    final escala = MediaQuery.devicePixelRatioOf(context), caixa = _caixa;
+    if (vao.isNotEmpty) {
+      final retrato = vao.every(_voos.tem) ? null : Retrato.de(velha, caixa, escala);
+      for (final id in vao) {
+        final e = c.loja.evento(id);
+        if (e == null || (retrato == null && !_voos.tem(id))) continue;
+        _voos.decola(
+          id,
+          tonsCartao(e.cor).fundo,
+          de: antes[id] == null ? null : (velha.fluxo!, antes[id]!),
+          retrato: retrato,
+          para: (nova.fluxo!, depois[id]!),
+        );
+      }
+      // a vista nova começa a aparecer em .3: até lá os cartões dela se montam
+      void espia() {
+        if (_em != nova || nova.y >= .27) nova.m.removeListener(espia);
+        if (_em != nova || nova.y < .27) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _em != nova || _voos.vazio) return;
+          if (Retrato.de(nova, _caixa, escala) case final r?) _voos.chega(r, _lugares(nova));
+        });
+      }
+
+      nova.m.addListener(espia);
+    }
+    if (meio) return _voos.soltaNumero();
+    final a = velha.fluxo?.numeros[c.d], b = nova.fluxo?.numeros[c.d];
+    if (a == null || b == null) return;
+    Rect onde(RenderNumero n, Posta p) =>
+        MatrixUtils.transformRect(
+          n.getTransformTo(p.fluxo!.raiz.currentContext!.findRenderObject()),
+          Offset.zero & n.size,
+        ).shift(Offset(0, p.vista == Vista.agenda ? 0 : _topo));
+    final ra = onde(a, velha), rb = onde(b, nova), tela = Offset.zero & caixa.size;
+    if (ra.overlaps(tela) && rb.overlaps(tela)) _voos.numero(a, b, ra, rb);
   }
 
-  Widget _uma(_Posta p) {
-    final f = switch (p.vista) {
-      Vista.mes => VistaMes(c, key: p.chave),
-      Vista.agenda => VistaAgenda(c, key: p.chave, minuto: _minuto),
-      final v => VistaGrade(c, key: p.chave, umDia: v == Vista.dia, minuto: _minuto),
-    };
-    final viva = p == _vistas.last;
-    return Positioned.fill(
+  Widget _uma(Posta p) {
+    final f = p.corpo ??= RepaintBoundary(
+      key: p.foto,
+      child: switch (p.vista) {
+        Vista.mes => VistaMes(c, key: p.chave),
+        Vista.agenda => VistaAgenda(c, key: p.chave, minuto: _minuto),
+        final v => VistaGrade(c, key: p.chave, umDia: v == Vista.dia, minuto: _minuto),
+      },
+    );
+    final viva = p == _em;
+    return Positioned(
       key: ObjectKey(p),
+      left: 0,
+      right: 0,
+      bottom: 0,
+      top: p.vista == Vista.agenda ? 0 : _topo,
       child: IgnorePointer(
         ignoring: !viva,
         child: ExcludeFocus(
@@ -180,15 +254,18 @@ class CascaDoCalendarioState extends State<CascaDoCalendario> {
             excluding: !viva,
             child: Movido(
               repinta: p.m,
-              opacidade: () => p.m.visto[0] >= 1 ? 1 : ((p.m.visto[0] - .3) / .6).clamp(0, 1),
-              transforma: (_) {
-                final k = 1 - p.m.visto[0];
-                if (k == 0 || calmo(context)) return null;
-                return matrizCss(dx: p.dx * k, sx: 1 + (p.escala - 1) * k, centro: p.foco);
-              },
-              child: Padding(
-                padding: EdgeInsets.only(top: p.vista == Vista.agenda ? 0 : _topo),
-                child: RepaintBoundary(child: f),
+              recorte: p.recorte,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  CustomPaint(
+                    painter: Pinta((c, z) {
+                      final a = p.fundo;
+                      if (a > 0) c.drawRect(Offset.zero & z, Paint()..color = const Color(0xfffbfbfd).withValues(alpha: a));
+                    }, p, repaint: p.m),
+                  ),
+                  Movido(repinta: p.m, opacidade: () => p.opacidade, transforma: p.transforma, child: f),
+                ],
               ),
             ),
           ),
@@ -209,39 +286,14 @@ class CascaDoCalendarioState extends State<CascaDoCalendario> {
                 key: _palco,
                 child: Stack(
                   children: [
-                    for (final p in _vistas) _uma(p),
-                    if (_voam.isNotEmpty)
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: ExcludeSemantics(
-                            child: Movido(
-                              repinta: _voo,
-                              opacidade: () => ((1 - _voo.visto[0]) / .25).clamp(0, 1),
-                              child: Stack(
-                                children: [
-                                  for (final (e, de, para) in _voam)
-                                    CustomSingleChildLayout(
-                                      delegate: _NoVoo(_voo, de, para),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(9),
-                                        child: ColoredBox(
-                                          color: tonsCartao(e.cor).fundo,
-                                          child: Cartao(e, c.loja, Tamanho.linha),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+                    for (final p in [..._vistas]..sort((a, b) => a.z - b.z)) _uma(p),
+                    Positioned.fill(child: CamadaDeVoos(_voos)),
                   ],
                 ),
               ),
             ),
             // só a agenda passa por baixo do cabeçalho
-            if (c.vista == Vista.agenda)
+            if (_vistas.any((p) => p.vista == Vista.agenda))
               Positioned(
                 left: 0,
                 right: 0,
@@ -265,20 +317,6 @@ class CascaDoCalendarioState extends State<CascaDoCalendario> {
     );
     return widget.ligacoes?.call(f) ?? f;
   }
-}
-
-class _NoVoo extends SingleChildLayoutDelegate {
-  _NoVoo(this.m, this.de, this.para) : super(relayout: m);
-  final Mola m;
-  final Rect de, para;
-  Rect get _r => Rect.lerp(de, para, m.visto[0])!;
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints c) =>
-      BoxConstraints.tight(Size(max(1, _r.width), max(1, _r.height)));
-  @override
-  Offset getPositionForChild(Size size, Size childSize) => _r.topLeft;
-  @override
-  bool shouldRelayout(_NoVoo o) => o.de != de || o.para != para;
 }
 
 class _Cabecalho extends StatelessWidget {

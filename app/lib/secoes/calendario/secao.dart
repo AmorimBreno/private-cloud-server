@@ -8,6 +8,7 @@ import '../../dados/calendario.dart';
 import '../../dados/entretenimento.dart' show LojaEntretenimento;
 import '../../nucleo/nucleo.dart';
 import 'cartoes/base.dart' show Ligacoes;
+import 'avisos.dart';
 import 'vista/casca.dart';
 import 'vista/controle.dart';
 import 'vista/lado.dart';
@@ -17,11 +18,40 @@ import 'vista/lado.dart';
 /// [aoAbrirPagina], [aoAbrirObra] e [aoAbrirLink] ligam às outras seções; o
 /// que vier nulo não tem botão.
 class SecaoCalendario extends Secao {
-  SecaoCalendario(Nucleo nucleo, {LojaEntretenimento? obras, this.aoAbrirPagina, this.aoAbrirObra, this.aoAbrirLink})
+  /// [avisos] mostra os lembretes na hora; tocar num deles chama [aoPedirTela],
+  /// que traz esta seção, e abre o evento. [imagem] resolve as fotos guardadas.
+  SecaoCalendario(
+    Nucleo nucleo, {
+    LojaEntretenimento? obras,
+    this.aoAbrirPagina,
+    this.aoAbrirObra,
+    this.aoAbrirLink,
+    this.imagem,
+    Avisos? avisos,
+    this.aoPedirTela,
+  })
     : loja = LojaCalendario(nucleo, obras: obras) {
     c = ControleCalendario(loja)..aoAbrirPagina = aoAbrirPagina;
     c.addListener(notifyListeners);
     loja.carrega();
+    if (avisos == null) return;
+    avisos.aoTocar = abreEvento;
+    vigia = VigiaDeLembretes(loja, avisos);
+  }
+
+  VigiaDeLembretes? vigia;
+  final VoidCallback? aoPedirTela;
+  final ImageProvider? Function(String ref)? imagem;
+
+  /// Traz a seção para a frente, vai ao dia e abre o evento.
+  void abreEvento(String id) {
+    aoPedirTela?.call();
+    // a seção pode estar sendo montada agora
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (loja.evento(id) case final e?) c.busca(e);
+      })
+      ..scheduleFrame();
   }
 
   final LojaCalendario loja;
@@ -44,6 +74,7 @@ class SecaoCalendario extends Secao {
       aoAbrirPagina: aoAbrirPagina,
       aoAbrirObra: aoAbrirObra,
       aoAbrirLink: aoAbrirLink,
+      imagem: imagem,
       child: f,
     ),
   );
@@ -78,6 +109,7 @@ class SecaoCalendario extends Secao {
 
   @override
   void dispose() {
+    vigia?.dispose();
     c
       ..removeListener(notifyListeners)
       ..dispose();

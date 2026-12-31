@@ -249,20 +249,6 @@ Future<void> rolaAte(ScrollController c, double y, {required bool seco, double m
   return p.animateTo(a, duration: Duration(milliseconds: ms.round()), curve: Curves.easeInOutCubic);
 }
 
-/// `backdrop-filter: blur(26px) saturate(1.4)` sobre as cenas.
-final vidroEscuro = ui.ImageFilter.compose(
-  outer: const ColorFilter.matrix(_saturado),
-  inner: ui.ImageFilter.blur(sigmaX: 26, sigmaY: 26, tileMode: TileMode.mirror),
-);
-// saturate(1.4), com os pesos do CSS
-const _s = 1.4;
-const _saturado = <double>[
-  .213 + .787 * _s, .715 - .715 * _s, .072 - .072 * _s, 0, 0, //
-  .213 - .213 * _s, .715 + .285 * _s, .072 - .072 * _s, 0, 0, //
-  .213 - .213 * _s, .715 - .715 * _s, .072 + .928 * _s, 0, 0, //
-  0, 0, 0, 1, 0,
-];
-
 /// `text-wrap: balance`: a caixa mais estreita que não muda o número de linhas.
 class TextoEquilibrado extends StatelessWidget {
   const TextoEquilibrado(this.texto, this.estilo, {super.key, this.linhas = 2});

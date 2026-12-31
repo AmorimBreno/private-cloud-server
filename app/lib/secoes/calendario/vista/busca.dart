@@ -54,13 +54,7 @@ class _CamadaDeBuscaState extends State<CamadaDeBusca> {
 
   void _vai(Evento e) {
     c.buscando.value = false;
-    c.vai(d: e.d);
-    // depois que a vista chegar lá
-    Future<void>.delayed(const Duration(milliseconds: 360), () {
-      if (!mounted) return;
-      c.viva?.acena(e.id);
-      c.espia(e, de: c.viva?.lugar(e.id)?.$1 ?? c.viva?.lugarDoDia(e.d));
-    });
+    c.busca(e);
   }
 
   void _anda(int s) {

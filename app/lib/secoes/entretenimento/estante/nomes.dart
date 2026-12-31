@@ -62,18 +62,19 @@ class PintorDaVista extends CustomPainter {
     motor.pinta(canvas);
     final v = motor.nomes, g = motor.geral;
     if (v > .004) {
-      if (v < 1) {
-        canvas.saveLayer(
-          Offset.zero & size,
-          Paint()..color = Color.fromRGBO(0, 0, 0, v),
-        );
-      }
       final xa = g.larg / 2 - g.largTampo / 2 * g.crescimento;
       g.cadaPrateleira((i, p, y, alfa) {
         if (p == null || !p.abre) return;
         final topo = y - g.u - alturaDoNome + 1;
         if (topo > size.height || topo < -50) return;
         final (a, b) = _nome(p.secao, g.quantas(p.secao));
+        // Uma camada por linha: a da vista inteira custaria outra janela.
+        if (v < 1) {
+          canvas.saveLayer(
+            Rect.fromLTRB(0, topo - 21, size.width, topo + 34),
+            Paint()..color = Color.fromRGBO(0, 0, 0, v),
+          );
+        }
         if (i > 0) {
           canvas.drawRRect(
             RRect.fromLTRBR(
@@ -101,8 +102,8 @@ class PintorDaVista extends CustomPainter {
         final x = xa > 28 ? xa : 28.0;
         poe(a, x);
         poe(b, x + a.width + 9);
+        if (v < 1) canvas.restore();
       });
-      if (v < 1) canvas.restore();
     }
     final c = g.comFoco;
     if (c != null && motor.modo == ModoEstante.estante && !motor.voando) {

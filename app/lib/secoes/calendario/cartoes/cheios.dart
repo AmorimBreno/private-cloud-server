@@ -1,5 +1,9 @@
 import 'package:flutter/services.dart';
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
+
+import '../../anotacoes/pecas.dart' show FotoNota;
 
 import 'base.dart';
 import 'desenhos.dart';
@@ -355,11 +359,17 @@ class EventoCheio extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = tonsCartao(e.cor), g = e.pessoas, d = melhoresDados(e, loja), sub = quandoCurto(e);
     final fundo = e.feito ? mescla(t.fundo, branco, .6) : t.fundo, v = d.where((p) => p.real).toList();
+    final foto = loja.foto(e);
     return PapelCheio(
-      cor: fundo,
+      cor: foto == null ? fundo : branco,
       vivo: vivo,
-      child: Tinta(
-        t.tinta,
+      raio: foto == null ? 20 : 16,
+      contorno: foto != null,
+      folga: foto == null ? const EdgeInsets.symmetric(horizontal: 20, vertical: 18) : const EdgeInsets.all(8),
+      child: ComFoto(
+        foto,
+        child: Tinta(
+        foto == null ? t.tinta : const Color(0xff4f5561),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -391,7 +401,61 @@ class EventoCheio extends StatelessWidget {
               ),
           ],
         ),
+        ),
       ),
+    );
+  }
+}
+
+/// A foto da página em cima do texto; com largura, ao lado dele.
+class ComFoto extends StatelessWidget {
+  const ComFoto(this.foto, {super.key, required this.child});
+  final String? foto;
+  final Widget child;
+
+  Widget _foto(BuildContext context, double largura) {
+    final f = foto!;
+    if (FotoNota.matiz(f) != null) return FotoNota(f);
+    final p =
+        Ligacoes.de(context)?.imagem?.call(f) ??
+        (f.startsWith('arquivo:') ? FileImage(File(f.substring(8))) : f.startsWith('http') ? NetworkImage(f) : null)
+            as ImageProvider?;
+    const vazia = ColoredBox(color: Color(0xffe9ebf0), child: SizedBox.expand());
+    if (p == null) return vazia;
+    final w = (largura * 1.4 * MediaQuery.devicePixelRatioOf(context)).ceil();
+    return Image(
+      image: ResizeImage.resizeIfNeeded(w, null, p),
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => vazia,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (foto == null) return child;
+    Widget corte(Widget f) => ClipRRect(borderRadius: BorderRadius.circular(9), child: f);
+    return LayoutBuilder(
+      builder: (context, c) => c.maxWidth + 16 >= 400
+          ? Stack(
+              children: [
+                Positioned(left: 0, top: 0, bottom: 0, width: 156, child: corte(_foto(context, 156))),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(174, 13, 12, 11),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 92),
+                    child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: child),
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AspectRatio(aspectRatio: 16 / 9, child: corte(_foto(context, c.maxWidth))),
+                Padding(padding: const EdgeInsets.fromLTRB(12, 13, 12, 11), child: child),
+              ],
+            ),
     );
   }
 }

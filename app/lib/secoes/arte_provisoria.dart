@@ -40,7 +40,7 @@ final Map<int, ui.Image> _feitas = {};
 ui.Image _arte(int matiz) => _feitas[matiz] ??= _desenha(matiz);
 
 ui.Image _desenha(int matiz) {
-  const w = 320.0, h = 384.0;
+  const w = 160.0, h = 192.0;
   final g = ui.PictureRecorder();
   final c = Canvas(g)..scale(w / 1200, h / 800);
   c.drawRect(

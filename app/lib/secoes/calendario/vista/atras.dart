@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../cartoes/base.dart';
+import 'agenda_rola.dart';
 import 'controle.dart';
 import 'pecas.dart';
 
@@ -22,7 +23,7 @@ class FicouParaTras extends StatelessWidget {
             padding: EdgeInsets.only(bottom: 6),
             child: Txt('Ficou para trás', 14, linha: 20, peso: 600, cor: Color(0xffa8382d)),
           ),
-          for (final e in l) _linha(e),
+          SoAsVistas(alto: 42, quantas: l.length, monta: (i) => _linha(l[i])),
         ],
       ),
     );

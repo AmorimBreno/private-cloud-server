@@ -245,6 +245,16 @@ class PintorDeCena {
     velha?.dispose();
   }
 
+  /// A estante saiu da tela: solta o que o último quadro não usou.
+  void descansa() {
+    capas.descansa();
+    _fotos.removeWhere((_, p) {
+      if (p.quadro >= _quadro) return false;
+      p.imagem?.dispose();
+      return true;
+    });
+  }
+
   /// O enfeite saiu da estante.
   void larga(Enfeite n) => _fotos.remove(n)?.imagem?.dispose();
 

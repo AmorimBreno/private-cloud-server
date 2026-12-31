@@ -34,6 +34,9 @@ class _Folha {
   final int bytes;
   final List<(_Guarda, int)> donos = [];
   int usada = 0;
+
+  /// Ninguém mais aponta para ela: tudo foi refeito em outra folha.
+  bool get morta => !donos.any((d) => identical(d.$1.artes[d.$2]?._folha, this));
 }
 
 enum LadoDaArte { capa, lombada, fatia }
@@ -68,7 +71,7 @@ class _Pedido {
 /// aos poucos, com um pedaço de degradê no lugar enquanto isso. As folhas
 /// menos usadas saem quando passam de [limite] bytes.
 class Capas {
-  Capas({this.capaReal, this.limite = 72 << 20});
+  Capas({this.capaReal, this.limite = 40 << 20});
 
   final CapaReal? capaReal;
   final int limite;
@@ -81,7 +84,7 @@ class Capas {
   final List<_Folha> _folhas = [];
   final List<_Pedido> _pedidos = [];
   int _quadro = 0, _bytes = 0;
-  bool _solta = false;
+  bool _solta = false, _mudou = false;
 
   int get bytes => _bytes;
   int get folhas => _folhas.length;
@@ -209,6 +212,7 @@ class Capas {
     pic.dispose();
     _folhas.add(f);
     _bytes += f.bytes;
+    _mudou = true;
     for (final (p, x, y) in feitos) {
       p.g.artes[p.vaga] = Arte._(f, x / w, y / h, p.w / w, p.h / h, p.h);
       f.donos.add((p.g, p.vaga));
@@ -220,6 +224,13 @@ class Capas {
   }
 
   void _despeja() {
+    if (_mudou) {
+      _mudou = false;
+      for (final f in _folhas.where((f) => f.morta).toList()) {
+        // A que está no quadro de agora sai na próxima vez.
+        f.usada < _quadro ? _tira(f) : _mudou = true;
+      }
+    }
     while (_bytes > limite) {
       _Folha? velha;
       for (final f in _folhas) {
@@ -229,6 +240,14 @@ class Capas {
       }
       if (velha == null) return;
       _tira(velha);
+    }
+  }
+
+  /// A estante saiu da tela: fica só o que o último quadro mostrou, para a
+  /// volta ser igual.
+  void descansa() {
+    for (final f in _folhas.where((f) => f.usada < _quadro).toList()) {
+      _tira(f);
     }
   }
 

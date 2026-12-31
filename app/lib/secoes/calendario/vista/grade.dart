@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import '../../../movimento/mola.dart';
 import '../cartoes/base.dart';
 import '../cartoes/cartao.dart';
 import 'controle.dart';
+import 'embalo.dart';
 import 'fluxo.dart';
 import 'grade_conta.dart';
 import 'grade_pagina.dart';
@@ -58,10 +60,11 @@ Evento _com(Evento e, String d, int? ini, int dura) => Evento(
   txt: e.txt,
 );
 
-class VistaGradeState extends State<VistaGrade> implements VistaViva {
+class VistaGradeState extends State<VistaGrade> implements VistaViva, TemCenario {
   ControleCalendario get c => widget.c;
   bool get umDia => widget.umDia;
   double get ph => umDia ? 96 : 60;
+  @override
   late final cena = Cenario(c);
   final _raizFoco = FocusNode(debugLabel: 'grade');
   final _rola = ScrollController(keepScrollOffset: false);
@@ -216,17 +219,38 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva {
         : unawaited(_rola.animateTo(para, duration: const Duration(milliseconds: 320), curve: curvaPadrao));
   }
 
-  double _somaRoda = 0;
   Timer? _tRoda;
-  void _rodaLado(double d) {
-    _somaRoda += d;
-    _tRoda?.cancel();
-    if (_somaRoda.abs() > 60) {
-      final s = _somaRoda.sign.toInt();
-      _somaRoda = double.negativeInfinity * s;
-      _vaiPagina(_alvo + s);
+  final _embalo = Embalo();
+  double _pico = 0;
+
+  /// Roda de lado: a fita acompanha a mão e encaixa; o resto do embalo não
+  /// conta até um empurrão novo.
+  void _rodaLado(double d, Duration quando, bool shift) {
+    if (d == 0 || _leva != null || !_embalo.vale(d, quando)) return;
+    if (_dedo == 0) {
+      _pico = 0;
+      setState(() => _dedo = 1e-9);
     }
-    _tRoda = Timer(const Duration(milliseconds: 140), () => _somaRoda = 0);
+    _tRoda?.cancel();
+    _pico = max(_pico, d.abs());
+    _dedo = (_dedo + d / max(320, _w)).clamp(-1.02, 1.02);
+    if (!calmo(context)) _p.vai([_alvo + _dedo], rigidez: Molas.dedo);
+    final x = _dedo.abs();
+    if ((shift && d.abs() >= 90) || x >= 1 || (x > .16 && d.abs() < _pico * .55 && d.sign == _dedo.sign)) {
+      return _soltaRoda(_dedo.sign.toInt());
+    }
+    _tRoda = Timer(const Duration(milliseconds: 90), () {
+      _embalo.recomeca();
+      _soltaRoda(x > .22 ? _dedo.sign.toInt() : 0, cauda: false);
+    });
+  }
+
+  void _soltaRoda(int s, {bool cauda = true}) {
+    if (!mounted) return;
+    if (cauda) _embalo.corta();
+    setState(() => _dedo = 0);
+    _p.rigidez = const Rigidez(210, 26);
+    s == 0 ? _p.vai([_alvo.toDouble()], semMovimento: calmo(context)) : _vaiPagina(_alvo + s);
   }
 
   double _dedo = 0;
@@ -286,6 +310,24 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva {
     }
     final (x, w) = _larguras(_alvo)[i];
     return _caixa.localToGlobal(Offset(_esq + x, _cab.visto[0])) & Size(w - 5, min(200, _h - _cab.visto[0]));
+  }
+
+  /// Rola as horas em [d] pontos.
+  @visibleForTesting
+  void rolaPara(double d) => _rola.jumpTo(_rola.offset + d);
+
+  /// A coluna de um dia na semana, numa vista deste tamanho.
+  static Rect colunaNaSemana(Size p, String d) {
+    final w = (p.width - margemDasHoras - 12) / 7;
+    return Rect.fromLTWH(margemDasHoras + diaSemana(d) * w, 0, w, p.height);
+  }
+
+  /// A coluna inteira do dia, até o pé da vista.
+  Rect? colunaDoDia(String d) {
+    final i = _dias(_alvo).indexOf(d);
+    if (i < 0) return null;
+    final (x, w) = _larguras(_alvo)[i];
+    return _caixa.localToGlobal(Offset(_esq + x, 0)) & Size(w, _h);
   }
 
   @override
@@ -616,7 +658,23 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva {
         children: [
           LayoutId(
             id: 'grade',
-            child: SingleChildScrollView(
+            // as horas passam por baixo do topo e somem aos poucos
+            child: ShaderMask(
+              shaderCallback: (z) {
+                final alto = _cab.visto[0], h = max(1.0, z.height);
+                return LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: umDia ? [0, 26 / h] : [0, max(0, alto - 26) / h, (alto + 8) / h],
+                  colors: umDia
+                      ? const [Color(0x00ffffff), branco]
+                      : const [Color(0x00ffffff), Color(0x47ffffff), branco],
+                ).createShader(z);
+              },
+              child: CustomSingleChildLayout(
+                delegate: _Embaixo(_cab),
+                child: SingleChildScrollView(
+              clipBehavior: Clip.none,
               controller: _rola,
               child: SizedBox(
                 height: ph * 24 + (umDia ? 40 : 28),
@@ -650,6 +708,8 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva {
                 ),
               ),
             ),
+            ),
+            ),
           ),
           LayoutId(
             id: 'topo',
@@ -657,6 +717,15 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva {
                 ? const SizedBox()
                 : Stack(
                     children: [
+                      Positioned.fill(
+                        bottom: 10,
+                        child: ClipRect(
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                      ),
                       Positioned.fill(
                         child: paginas(
                           0,
@@ -697,7 +766,10 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva {
             if (e is! PointerScrollEvent) return;
             final d = e.scrollDelta, lado = HardwareKeyboard.instance.isShiftPressed && d.dx == 0 ? d.dy : d.dx;
             if (lado.abs() <= (HardwareKeyboard.instance.isShiftPressed ? 0 : d.dy.abs())) return;
-            GestureBinding.instance.pointerSignalResolver.register(e, (_) => _rodaLado(lado));
+            GestureBinding.instance.pointerSignalResolver.register(
+              e,
+              (_) => _rodaLado(lado, e.timeStamp, HardwareKeyboard.instance.isShiftPressed),
+            );
           },
           child: RawGestureDetector(
             gestures: {
@@ -854,18 +926,29 @@ class _DasHoras extends CustomClipper<Rect> {
   bool shouldReclip(_DasHoras o) => false;
 }
 
-/// O topo com a altura que a mola der, e a grade no resto.
+/// O topo por cima, com a altura que a mola der; a grade ocupa tudo.
 class _Dois extends MultiChildLayoutDelegate {
   _Dois(this.m) : super(relayout: m);
   final Mola m;
   @override
   void performLayout(Size z) {
-    final a = m.visto[0];
-    layoutChild('topo', BoxConstraints.tight(Size(z.width, a)));
-    layoutChild('grade', BoxConstraints.tight(Size(z.width, max(0.0, z.height - a))));
-    positionChild('grade', Offset(0, a));
+    layoutChild('topo', BoxConstraints.tight(Size(z.width, m.visto[0])));
+    layoutChild('grade', BoxConstraints.tight(z));
   }
 
   @override
   bool shouldRelayout(_Dois o) => o.m != m;
+}
+
+/// As horas, com a janela de rolagem começando embaixo do topo.
+class _Embaixo extends SingleChildLayoutDelegate {
+  _Embaixo(this.m) : super(relayout: m);
+  final Mola m;
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints c) =>
+      BoxConstraints.tight(Size(c.maxWidth, max(0.0, c.maxHeight - m.visto[0])));
+  @override
+  Offset getPositionForChild(Size z, Size filho) => Offset(0, m.visto[0]);
+  @override
+  bool shouldRelayout(_Embaixo o) => o.m != m;
 }

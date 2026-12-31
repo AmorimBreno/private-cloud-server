@@ -2,15 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import '../../../movimento/mola.dart';
 import '../cartoes/base.dart';
 import 'controle.dart';
+import 'embalo.dart';
 import 'fluxo.dart';
 import 'mes_conta.dart';
 import 'mes_dia.dart';
 import 'mes_semana.dart';
+import 'teclado.dart';
 
 const _cab = 30.0, _pe = 12.0, _lado = 24.0;
 
@@ -22,8 +25,9 @@ class VistaMes extends StatefulWidget {
   State<VistaMes> createState() => VistaMesState();
 }
 
-class VistaMesState extends State<VistaMes> implements VistaViva {
+class VistaMesState extends State<VistaMes> implements VistaViva, TemCenario {
   ControleCalendario get c => widget.c;
+  @override
   late final cena = Cenario(c);
   late final _regua = ReguaDoMes();
   late String _foco = c.d;
@@ -62,6 +66,7 @@ class VistaMesState extends State<VistaMes> implements VistaViva {
     c.rascunho.addListener(_refaz);
     c.janela.addListener(_janela);
     _papel.addListener(_repinta);
+    PeloTeclado.vale.addListener(_repinta);
   }
 
   void _repinta() => setState(() {});
@@ -95,6 +100,7 @@ class VistaMesState extends State<VistaMes> implements VistaViva {
     c.loja.removeListener(_mudou);
     c.rascunho.removeListener(_refaz);
     c.janela.removeListener(_janela);
+    PeloTeclado.vale.removeListener(_repinta);
     _tRoda?.cancel();
     _tBeira?.cancel();
     _pega.dispose();
@@ -169,6 +175,7 @@ class VistaMesState extends State<VistaMes> implements VistaViva {
   void _poda() {
     _faixa();
     _semanas.removeWhere((w, _) => w < _de - 6 || w > _ate + 6);
+    _linhas.removeWhere((w, _) => w < _de || w >= _ate);
   }
 
   @override
@@ -191,8 +198,9 @@ class VistaMesState extends State<VistaMes> implements VistaViva {
   double? _roda;
   int _base = 0;
   Timer? _tRoda;
-  void _rola(double d) {
-    if (d == 0) return;
+  final _embalo = Embalo();
+  void _rola(double d, Duration quando, {bool mao = false}) {
+    if (d == 0 || (!mao && !_embalo.vale(d, quando))) return;
     if (_roda == null) {
       _base = _alvo;
       _roda = _alvo.toDouble();
@@ -209,7 +217,12 @@ class VistaMesState extends State<VistaMes> implements VistaViva {
       _px.vai([x], rigidez: Molas.dedo);
     }
     _tRoda?.cancel();
-    _tRoda = Timer(const Duration(milliseconds: 110), _encaixa);
+    if (mao) return;
+    if (_embalo.acabou) return _encaixa();
+    _tRoda = Timer(const Duration(milliseconds: 110), () {
+      _embalo.recomeca();
+      _encaixa();
+    });
   }
 
   void _encaixa() {
@@ -248,6 +261,18 @@ class VistaMesState extends State<VistaMes> implements VistaViva {
   String _diaEm(Offset p) {
     final w = (_regua.t + (p.dy - _cab).clamp(0, _regua.alto - 1) / _regua.h).floor();
     return mais(domingoDe(w), ((p.dx - _lado) / _regua.w * 7).floor().clamp(0, 6));
+  }
+
+  /// Onde os dias de [a] a [z] ficam no mês de [d], numa vista deste tamanho.
+  static Rect lugarDosDias(Size p, String d, String a, String z) {
+    final (t, n) = medidaDoMes(mesNumero(d));
+    final w = (p.width - 2 * _lado) / 7, h = (p.height - _cab - _pe) / n;
+    return Rect.fromLTRB(
+      _lado + diaSemana(a) * w,
+      _cab + (semanaNumero(a) - t) * h,
+      _lado + (diaSemana(z) + 1) * w,
+      _cab + (semanaNumero(z) - t + 1) * h,
+    );
   }
 
   @override
@@ -508,10 +533,16 @@ class VistaMesState extends State<VistaMes> implements VistaViva {
         if (e is! PointerScrollEvent) return;
         GestureBinding.instance.pointerSignalResolver.register(e, (e) {
           final d = (e as PointerScrollEvent).scrollDelta;
-          _rola(d.dx.abs() > d.dy.abs() ? d.dx : d.dy);
+          _rola(d.dx.abs() > d.dy.abs() ? d.dx : d.dy, e.timeStamp);
         });
       },
-      onPointerPanZoomUpdate: (e) => _rola(-(e.panDelta.dx.abs() > e.panDelta.dy.abs() ? e.panDelta.dx : e.panDelta.dy)),
+      // com os dedos no trackpad o papel segue a mão; soltou, encaixa
+      onPointerPanZoomUpdate: (e) => _rola(
+        -(e.panDelta.dx.abs() > e.panDelta.dy.abs() ? e.panDelta.dx : e.panDelta.dy),
+        e.timeStamp,
+        mao: true,
+      ),
+      onPointerPanZoomEnd: (_) => _encaixa(),
       child: RawGestureDetector(
         gestures: {
           RecPega: GestureRecognizerFactoryWithHandlers<RecPega>(() => _pega, (_) {}),
@@ -595,8 +626,16 @@ class VistaMesState extends State<VistaMes> implements VistaViva {
     final (itens, fios) = _semana(w);
     final a = domingoDe(w), z = mais(a, 6);
     bool aqui(String? d) => d != null && d.compareTo(a) >= 0 && d.compareTo(z) <= 0;
-    final foco = _papel.hasPrimaryFocus && FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
-    return SemanaDoMes(
+    final foco = _papel.hasPrimaryFocus && PeloTeclado.vale.value;
+    final escolha = switch (_sel) { final s? when s.$1.compareTo(z) <= 0 && s.$2.compareTo(a) >= 0 => s, _ => null };
+    final aberto = aqui(_aberto) ? _aberto : _saindo.where(aqui).firstOrNull;
+    final marca = [
+      itens, _versao, escolha, aqui(_sobre), _sobre != null || _sel != null, _leva?.e, c.rascunho.value?.id, //
+      foco && _sel == null && aqui(_foco) ? _foco : null, aberto, aqui(_pisca.$1) ? _pisca : null, Agora.hoje,
+    ];
+    final g = _linhas[w];
+    if (g != null && listEquals(g.$1, marca)) return g.$2;
+    final f = SemanaDoMes(
       key: ValueKey(w),
       w: w,
       cena: cena,
@@ -604,19 +643,25 @@ class VistaMesState extends State<VistaMes> implements VistaViva {
       itens: itens,
       fios: fios,
       versao: _versao,
-      escolha: _sel,
+      escolha: escolha,
+      gesto: _sobre != null || _sel != null,
       alvo: aqui(_sobre) ? _sobre : null,
       corAlvo: _leva == null ? null : tonsCartao(_leva!.e.cor).fundo,
       levado: _leva?.e.id,
       novo: c.rascunho.value?.id,
       foco: foco && _sel == null && aqui(_foco) ? _foco : null,
-      aberto: aqui(_aberto) ? _aberto : _saindo.where(aqui).firstOrNull,
+      aberto: aberto,
       aoTocarDia: _tocaDia,
       aoAbrirDia: _abre,
       aoDuploDia: (d) => c.vai(vista: Vista.dia, d: d),
       pisca: _pisca,
     );
+    _linhas[w] = (marca, f);
+    return f;
   }
+
+  /// As semanas já montadas: só se refaz a que mudou.
+  final _linhas = <int, (List<Object?>, Widget)>{};
 }
 
 class _Rolo extends FlowDelegate {

@@ -32,17 +32,18 @@ class Vidro extends StatelessWidget {
     const s = 1.5;
     const r = .213, g = .715, b = .072;
     return ui.ImageFilter.compose(
-      outer: ColorFilter.matrix([
+      // Cor por dentro: por cima do desfoque ela vira quadrados de 8 px no Impeller.
+      outer: ui.ImageFilter.blur(
+        sigmaX: 24,
+        sigmaY: 24,
+        tileMode: TileMode.mirror,
+      ),
+      inner: ColorFilter.matrix([
         r + (1 - r) * s, g - g * s, b - b * s, 0, 0, //
         r - r * s, g + (1 - g) * s, b - b * s, 0, 0, //
         r - r * s, g - g * s, b + (1 - b) * s, 0, 0, //
         0, 0, 0, o, 0,
       ]),
-      inner: ui.ImageFilter.blur(
-        sigmaX: 24,
-        sigmaY: 24,
-        tileMode: TileMode.mirror,
-      ),
     );
   }
 

@@ -198,12 +198,14 @@ class _RenderVidro extends RenderProxyBox {
           final camada = _bd.layer ??= BackdropFilterLayer();
           camada
             ..filter = ui.ImageFilter.compose(
-              outer: ColorFilter.matrix(_saturacaoEAlfa(_v.saturacao, a)),
-              inner: ui.ImageFilter.blur(
+              // Cor por dentro: por cima do desfoque ela vira quadrados de 8 px
+              // no Impeller.
+              outer: ui.ImageFilter.blur(
                 sigmaX: _v.desfoque,
                 sigmaY: _v.desfoque,
                 tileMode: TileMode.mirror,
               ),
+              inner: ColorFilter.matrix(_saturacaoEAlfa(_v.saturacao, a)),
             )
             ..backdropKey = _chave;
           c.pushLayer(camada, conteudo, o);

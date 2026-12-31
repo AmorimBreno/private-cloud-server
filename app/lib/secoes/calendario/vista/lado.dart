@@ -6,6 +6,7 @@ import '../cartoes/base.dart';
 import 'controle.dart';
 import 'folha.dart' show PaletaDeCores;
 import 'pecas.dart';
+import 'teclado.dart';
 import 'resumo.dart' show faltaPara;
 
 /// A coluna do lado: o mês pequeno, o próximo compromisso e os calendários.
@@ -153,7 +154,7 @@ class _MesPequenoState extends State<MesPequeno> {
 
   @override
   Widget build(BuildContext context) {
-    final aceso = _f.hasPrimaryFocus && FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    final aceso = _f.hasPrimaryFocus && PeloTeclado.vale.value;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Column(

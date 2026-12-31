@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../palco.dart';
 import '../pele.dart';
 import 'botoes.dart';
+import 'embaco.dart';
 
 /// Uma linha das novidades: episódio que saiu ou data que vem.
 class Noticia {
@@ -318,7 +319,7 @@ class NovidadesState extends State<Novidades> with TickerProviderStateMixin {
                         width: math.min(560, lg * .58),
                         child: _texto(id, de(id), lg, nh, id == _atual),
                       ),
-                    Positioned(left: 0, right: 0, bottom: 0, height: fh, child: _faixa(tom)),
+                    Positioned(left: 0, right: 0, bottom: 0, height: fh, child: _faixa(tom, pilha, w, h, x0, y0)),
                   ],
                 ),
               ),
@@ -329,8 +330,9 @@ class NovidadesState extends State<Novidades> with TickerProviderStateMixin {
     );
   }
 
-  Widget _imagem(String id, double w, double h, double x0, double y0) {
-    final s = _slides[id]!, o = _loja!.get(id)!, tom = tomDe(o);
+  Widget _imagem(String id, double w, double h, double x0, double y0, {bool embacada = false}) {
+    final s = _slides[id]!, o = _loja!.get(id)!;
+    final tom = embacada ? saturada(tomDe(o)) : tomDe(o);
     return Movido(
       repinta: s.op,
       opacidade: () => (s.op.valor / 100).clamp(0, 1),
@@ -355,7 +357,7 @@ class NovidadesState extends State<Novidades> with TickerProviderStateMixin {
                   maxWidth: w,
                   minHeight: h,
                   maxHeight: h,
-                  child: Cena(o),
+                  child: embacada ? CenaEmbacada(o, Size(w, h)) : Cena(o),
                 ),
               ),
             ),
@@ -502,36 +504,49 @@ class NovidadesState extends State<Novidades> with TickerProviderStateMixin {
     );
   }
 
-  Widget _faixa(Color tom) => ClipRect(
-    child: BackdropFilter(
-      filter: vidroEscuro,
-      child: AnimatedContainer(
-        duration: Duration(milliseconds: calmo(context) ? 0 : 500),
-        color: tom.withValues(alpha: .58),
-        padding: const EdgeInsets.symmetric(horizontal: 28),
-        child: Flip<Noticia>(
-          itens: _n,
-          id: (n) => n.id,
-          sobe: 0,
-          cadeia: 0,
-          item: (_, n) => _Aba(
-            noticia: n,
-            obra: _loja!.get(n.id)!,
-            loja: _loja!,
-            ligada: n.id == _atual,
-            conta: _conta,
-            cheia: _n.length < 2 || calmo(context),
-            escoa: _escoa,
-            resto: () => n.id == _deQuem && n.id != _atual ? (_quanto, _praTras) : (0, false),
-            aoTocar: () => _toca(n.id),
+  /// A faixa cobre a cena com a mesma cena embaçada, que anda junto.
+  Widget _faixa(Color tom, List<String> pilha, double w, double h, double x0, double y0) => ClipRect(
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        const ColoredBox(color: Color(0xff14151c)),
+        for (final id in pilha)
+          Positioned(
+            key: ValueKey('e$id'),
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: _nh,
+            child: ExcludeSemantics(child: _imagem(id, w, h, x0, y0, embacada: true)),
           ),
-          monta: (_, filhos) => Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 18,
-            children: [for (final f in filhos) Expanded(child: f)],
+        AnimatedContainer(
+          duration: Duration(milliseconds: calmo(context) ? 0 : 500),
+          color: tom.withValues(alpha: .58),
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Flip<Noticia>(
+            itens: _n,
+            id: (n) => n.id,
+            sobe: 0,
+            cadeia: 0,
+            item: (_, n) => _Aba(
+              noticia: n,
+              obra: _loja!.get(n.id)!,
+              loja: _loja!,
+              ligada: n.id == _atual,
+              conta: _conta,
+              cheia: _n.length < 2 || calmo(context),
+              escoa: _escoa,
+              resto: () => n.id == _deQuem && n.id != _atual ? (_quanto, _praTras) : (0, false),
+              aoTocar: () => _toca(n.id),
+            ),
+            monta: (_, filhos) => Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 18,
+              children: [for (final f in filhos) Expanded(child: f)],
+            ),
           ),
         ),
-      ),
+      ],
     ),
   );
 }

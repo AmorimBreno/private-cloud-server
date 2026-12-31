@@ -2,6 +2,8 @@
 /// à mostra, a vista, os avisos e o que está aberto por cima.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../../../dados/calendario.dart';
@@ -154,7 +156,23 @@ class ControleCalendario extends ChangeNotifier {
 
   // ---- por cima
 
-  void espia(Evento e, {Rect? de, bool cheio = false}) => janela.value = PedeEspia(e.id, de, cheio: cheio);
+  /// Vai ao dia do evento e, quando a vista chegar lá, abre a janela dele.
+  void busca(Evento e) {
+    vai(d: e.d);
+    _tBusca?.cancel();
+    _tBusca = Timer(const Duration(milliseconds: 360), () {
+      viva?.acena(e.id);
+      janela.value = PedeEspia(e.id, viva?.lugar(e.id)?.$1 ?? viva?.lugarDoDia(e.d));
+    });
+  }
+
+  Timer? _tBusca;
+
+  /// Pedir de novo o mesmo cartão fecha.
+  void espia(Evento e, {Rect? de, bool cheio = false}) => janela.value = switch (janela.value) {
+    PedeEspia(:final id) when id == e.id => null,
+    _ => PedeEspia(e.id, de, cheio: cheio),
+  };
 
   void cria({required String d, String? df, String? h, String? hf, String tipo = 'evento', Rect? de}) =>
       janela.value = PedeCria(de ?? viva?.lugarDoDia(d), d: d, df: df, h: h, hf: hf, tipo: tipo);
@@ -237,6 +255,7 @@ class ControleCalendario extends ChangeNotifier {
 
   @override
   void dispose() {
+    _tBusca?.cancel();
     for (final n in [aviso, janela, rascunho, folhas, buscando]) {
       n.dispose();
     }

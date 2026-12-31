@@ -5,9 +5,11 @@ import 'package:flutter/widgets.dart';
 import '../../../movimento/mola.dart';
 import '../cartoes/base.dart';
 import '../cartoes/cartao.dart';
+import 'agenda_rola.dart';
 import 'atras.dart';
 import 'controle.dart';
 import 'fluxo.dart';
+import 'passagem.dart' show NumeroGigante;
 import 'pecas.dart';
 
 /// O que cada pedaço da agenda é.
@@ -76,8 +78,9 @@ class VistaAgenda extends StatefulWidget {
 
 const _vao = 120;
 
-class VistaAgendaState extends State<VistaAgenda> implements VistaViva {
+class VistaAgendaState extends State<VistaAgenda> implements VistaViva, TemCenario {
   ControleCalendario get c => widget.c;
+  @override
   late final cena = Cenario(c);
   late final _rola = ScrollController(keepScrollOffset: false, initialScrollOffset: _inicio);
   final _foco = FocusNode(debugLabel: 'agenda');
@@ -134,6 +137,7 @@ class VistaAgendaState extends State<VistaAgenda> implements VistaViva {
     if (!mounted) return;
     cena.fluxo.mede(seco: calmo(context));
     setState(_conta);
+    remedeRolados();
   }
 
   void _rolou() {
@@ -295,12 +299,12 @@ class VistaAgendaState extends State<VistaAgenda> implements VistaViva {
     TrechoMes(m: final q) => Padding(
       key: ValueKey('m$q'),
       padding: const EdgeInsets.fromLTRB(28, 58, 28, 14),
-      child: Row(
+      child: SomeNoTopo(rola: _rola.position, child: Row(
         children: [
           Txt(maiuscula(meses[mes('$q-01') - 1]), 26, linha: 32, peso: 800, espaco: -.02),
           Txt(' ${ano('$q-01')}', 26, linha: 32, peso: 500, espaco: -.02, cor: const Color(0xff6a6f7b)),
         ],
-      ),
+      )),
     ),
     final TrechoVago v => _Vago(v, m, () => c.cria(d: v.a, de: null), key: ValueKey('v${v.a}')),
     final TrechoDia d => KeyedSubtree(
@@ -407,13 +411,24 @@ class _DiaState extends State<_Dia> {
               padding: EdgeInsets.only(top: m.num * .045),
               child: Transform.translate(
                 offset: Offset(-m.num * .022, 0),
-                child: Txt(
-                  '${diaDo(d)}',
-                  m.num,
-                  linha: m.num * .74,
-                  peso: 800,
-                  espaco: -.065,
-                  cor: foi ? const Color(0xff868b98) : tintaForte,
+                child: NumeroGigante(
+                  widget.cena.fluxo,
+                  d,
+                  estilo: figtree(
+                    m.num,
+                    peso: 800,
+                    altura: .74,
+                    espaco: -.065,
+                    cor: foi ? const Color(0xff868b98) : tintaForte,
+                  ),
+                  child: Txt(
+                    '${diaDo(d)}',
+                    m.num,
+                    linha: m.num * .74,
+                    peso: 800,
+                    espaco: -.065,
+                    cor: foi ? const Color(0xff868b98) : tintaForte,
+                  ),
                 ),
               ),
             ),
@@ -466,14 +481,22 @@ class _DiaState extends State<_Dia> {
         ),
       ],
     );
-    Widget cartao(Evento e) => CartaoVivo(
+    final rola = Scrollable.of(context).position;
+    Widget cartao(Evento e) => AosPoucos(
       key: ValueKey(e.id),
-      cena: widget.cena,
-      e: e,
-      k: e.id,
-      tamanho: Tamanho.cheio,
-      raio: 18,
-      novo: e.id == widget.novo,
+      alto: altoProvavel(e),
+      monta: (_) => PelaBase(
+        rola: rola,
+        calmo: calmo(context),
+        child: CartaoVivo(
+          cena: widget.cena,
+          e: e,
+          k: e.id,
+          tamanho: Tamanho.cheio,
+          raio: 18,
+          novo: e.id == widget.novo,
+        ),
+      ),
     );
     final grade = LayoutBuilder(
       builder: (_, z) {
@@ -541,7 +564,13 @@ class _DiaState extends State<_Dia> {
           children: [
             SizedBox(
               width: m.col,
-              child: _Grudado(rola: Scrollable.of(context).position, topo: 94, child: numero),
+              child: Grudado(
+                rola: Scrollable.of(context).position,
+                topo: 94,
+                alto: m.num * .86,
+                calmo: calmo(context),
+                child: numero,
+              ),
             ),
             Flexible(
               child: ConstrainedBox(
@@ -621,67 +650,4 @@ class _DiaState extends State<_Dia> {
       ..drawRRect(RRect.fromLTRBR(0, z.height / 2 - 1, z.width, z.height / 2 + 1, const Radius.circular(1)), p)
       ..drawCircle(Offset(noFim ? z.width : 0, z.height / 2), 5, p);
   }
-}
-
-/// `position: sticky`: o número acompanha a rolagem enquanto o dia dele durar.
-class _Grudado extends SingleChildRenderObjectWidget {
-  const _Grudado({required this.rola, required this.topo, required super.child});
-  final ScrollPosition rola;
-  final double topo;
-  @override
-  RenderObject createRenderObject(BuildContext context) => _RenderGrudado(rola, topo);
-  @override
-  void updateRenderObject(BuildContext context, _RenderGrudado renderObject) => renderObject
-    ..rola = rola
-    ..topo = topo;
-}
-
-class _RenderGrudado extends RenderProxyBox {
-  _RenderGrudado(this._rola, this.topo);
-  ScrollPosition _rola;
-  double topo;
-  set rola(ScrollPosition p) {
-    if (p == _rola) return;
-    if (attached) {
-      _rola.removeListener(markNeedsPaint);
-      p.addListener(markNeedsPaint);
-    }
-    _rola = p;
-  }
-
-  @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    _rola.addListener(markNeedsPaint);
-  }
-
-  @override
-  void detach() {
-    _rola.removeListener(markNeedsPaint);
-    super.detach();
-  }
-
-  double get _desce {
-    var linha = parent;
-    while (linha != null && linha is! RenderFlex) {
-      linha = linha.parent;
-    }
-    final v = RenderAbstractViewport.maybeOf(this);
-    if (v == null || linha is! RenderFlex) return 0;
-    final y = MatrixUtils.transformPoint(getTransformTo(v), Offset.zero).dy;
-    return (topo - y).clamp(0.0, max(0.0, linha.size.height - size.height));
-  }
-
-  @override
-  bool get isRepaintBoundary => false;
-
-  @override
-  void paint(PaintingContext context, Offset offset) => super.paint(context, offset + Offset(0, _desce));
-
-  @override
-  void applyPaintTransform(RenderBox child, Matrix4 transform) => transform.translateByDouble(0, _desce, 0, 1);
-
-  @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
-      child!.hitTest(result, position: position - Offset(0, _desce));
 }

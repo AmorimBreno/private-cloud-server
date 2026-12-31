@@ -106,11 +106,9 @@ class _EspiaState extends State<Espia> {
                       ),
                   ],
                 ),
-                if (texto.isNotEmpty && !_edita && e.tipo != 'lembrete')
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-                    child: Txt(texto, 14, linha: 20, cor: const Color(0xff41464f), linhas: 3),
-                  ),
+                if (texto.isNotEmpty && !_edita && e.tipo != 'lembrete') _texto(e, texto),
+                if (e.tipo != 'compras' && !_edita)
+                  if (c.loja.tarefas(e) case final l when l.isNotEmpty) TarefasDaPagina(c, e, l),
                 if (_edita) ...[
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 6, horizontal: 10),
@@ -172,6 +170,24 @@ class _EspiaState extends State<Espia> {
     );
   }
 
+  Widget _texto(Evento e, String t) {
+    final f = SizedBox(
+      width: double.infinity,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(42, 6, 13, 2),
+        child: Txt(t, 14.5, linha: 21, cor: const Color(0xff4b4f5a), linhas: 3),
+      ),
+    );
+    if (c.aoAbrirPagina == null) return f;
+    return Clicavel(
+      rotulo: 'Abrir a página: ${t.length > 60 ? t.substring(0, 60) : t}',
+      raio: 12,
+      escala: 1,
+      aoTocar: () => c.abre(e),
+      construtor: (_, _) => f,
+    );
+  }
+
   static Object? _cru(Pagina p) =>
       p.corpo['quando'] ?? p.props.values.where((v) => Quando.le(v) != null).firstOrNull;
 
@@ -198,4 +214,81 @@ class _EspiaState extends State<Espia> {
       ),
     ),
   );
+}
+
+/// As tarefas da página do evento, para marcar sem abrir a página.
+class TarefasDaPagina extends StatefulWidget {
+  const TarefasDaPagina(this.c, this.e, this.l, {super.key});
+  final ControleCalendario c;
+  final Evento e;
+  final List<Tarefa> l;
+  @override
+  State<TarefasDaPagina> createState() => _TarefasDaPaginaState();
+}
+
+class _TarefasDaPaginaState extends State<TarefasDaPagina> {
+  final _rola = ScrollController(keepScrollOffset: false);
+
+  @override
+  void dispose() {
+    _rola.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lista = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, t) in widget.l.indexed)
+          Clicavel(
+            rotulo: t.txt,
+            marcado: t.feito,
+            raio: 8,
+            escala: 1,
+            aoTocar: () => widget.c.loja.marca(widget.e, i),
+            construtor: (_, _) => ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 31),
+              child: Row(
+                spacing: 11,
+                children: [
+                  CaixaCartao(marcada: t.feito, tamanho: 18),
+                  Expanded(
+                    child: Riscado(
+                      t.txt,
+                      figtree(14.5, altura: 21 / 14.5, cor: Color(t.feito ? 0xff6d727e : 0xff16181d)),
+                      riscado: t.feito,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(13, 10, 13, 2),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 143),
+        child: ListenableBuilder(
+          listenable: _rola,
+          builder: (_, filho) => ShaderMask(
+            shaderCallback: (z) {
+              // só esmaece o pé quando há mais embaixo
+              final p = _rola.hasClients && _rola.position.hasContentDimensions ? _rola.position : null;
+              final mais = p == null ? widget.l.length > 4 : p.maxScrollExtent - p.pixels > 4;
+              return LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0, max(0, 1 - 30 / max(31, z.height)), 1],
+                colors: [branco, branco, mais ? const Color(0x00ffffff) : branco],
+              ).createShader(z);
+            },
+            child: filho,
+          ),
+          child: SingleChildScrollView(controller: _rola, child: lista),
+        ),
+      ),
+    );
+  }
 }

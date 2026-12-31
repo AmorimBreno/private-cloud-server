@@ -169,6 +169,15 @@ abstract class LeituraCalendario extends ChangeNotifier {
   Tabela _baseDe(Pagina n) => _base(n.base) ?? agenda;
   Tabela? tabelaDe(Evento e) => e.pagina == null ? null : _baseDe(e.pagina!);
 
+  /// A foto da página do evento: a capa, ou a da coluna de fotos da tabela.
+  String? foto(Evento e) {
+    final p = e.pagina, capa = p?.corpo['capa'];
+    if (p == null) return null;
+    if (capa is String && capa.isNotEmpty) return capa;
+    final c = tabelaDe(e)?.colunas.where((c) => c.tipo == 'foto').firstOrNull, v = c == null ? null : p.props[c.id];
+    return v is String && v.isNotEmpty ? v : null;
+  }
+
   // ---- leitura
 
   bool _solto(Pagina n) => _soltos.contains(n.id);

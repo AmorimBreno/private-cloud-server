@@ -16,6 +16,7 @@ import 'nucleo/nucleo.dart';
 /// de exemplo, só na memória.
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 40 << 20;
   String? opcao(String nome) => args
       .where((a) => a.startsWith('--$nome='))
       .map((a) => a.substring(nome.length + 3))

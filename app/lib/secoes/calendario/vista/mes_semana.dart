@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../../movimento/mola.dart';
 
 import '../cartoes/base.dart';
+import 'cota.dart';
 import 'fluxo.dart';
 import 'mes_conta.dart';
 
@@ -18,6 +19,9 @@ class ReguaDoMes extends ChangeNotifier {
 
   /// O mês que está mais à mostra: o resto fica apagado.
   final mes = ValueNotifier<int>(0);
+
+  /// A primeira e a última semana que vale montar: as à mostra e duas de folga.
+  final perto = ValueNotifier<(int, int)>((0, 0));
 
   double y(int w) => (w - t) * h;
 
@@ -35,6 +39,7 @@ class ReguaDoMes extends ChangeNotifier {
     altura.value = h;
     cabem.value = cabe;
     mes.value = x.round();
+    perto.value = (t.floor() - 2, (t + n).ceil() + 1);
     notifyListeners();
   }
 
@@ -43,6 +48,7 @@ class ReguaDoMes extends ChangeNotifier {
     altura.dispose();
     cabem.dispose();
     mes.dispose();
+    perto.dispose();
     super.dispose();
   }
 }
@@ -58,6 +64,7 @@ class SemanaDoMes extends StatefulWidget {
     required this.fios,
     required this.versao,
     this.escolha,
+    this.gesto = false,
     this.alvo,
     this.corAlvo,
     this.levado,
@@ -79,6 +86,9 @@ class SemanaDoMes extends StatefulWidget {
   /// Dias escolhidos no vazio.
   final (String, String)? escolha;
 
+  /// Algum gesto em curso, aqui ou noutra semana: o mouse não acende os dias.
+  final bool gesto;
+
   /// O dia em cima do qual está o cartão levado.
   final String? alvo;
   final Color? corAlvo;
@@ -96,16 +106,22 @@ class SemanaDoMes extends StatefulWidget {
   State<SemanaDoMes> createState() => _SemanaDoMesState();
 }
 
-class _SemanaDoMesState extends State<SemanaDoMes> {
-  final _guardados = <String, (Object, Widget)>{};
+class _SemanaDoMesState extends State<SemanaDoMes> with MontaAosPoucos {
+  final _guardados = <Object, (Object, Widget)>{};
   int _em = -1;
+
+  /// A mesma peça de antes enquanto [marca] for a mesma: nada nela se refaz.
+  Widget _peca(Object id, Object marca, Widget Function() f) {
+    final g = _guardados[id];
+    if (g != null && g.$1 == marca) return g.$2;
+    final w = LayoutId(key: ValueKey(id), id: id, child: f());
+    _guardados[id] = (marca, w);
+    return w;
+  }
 
   Widget _cartao(NaSemana i, bool longe) {
     final levado = i.e.id == widget.levado, novo = i.e.id == widget.novo;
-    final marca = (i.e, i.p, levado, novo, longe, widget.versao);
-    final g = _guardados[i.k];
-    if (g != null && g.$1 == marca) return g.$2;
-    final w = CartaoVivo(
+    return _peca(i.k, (i.e, i.p, levado, novo, longe, widget.versao), () => CartaoVivo(
       cena: widget.cena,
       e: i.e,
       k: i.k,
@@ -114,15 +130,66 @@ class _SemanaDoMesState extends State<SemanaDoMes> {
       vaga: levado,
       novo: novo,
       alfa: longe ? .6 : 1,
-    );
-    _guardados[i.k] = (marca, w);
-    return w;
+    ));
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.regua.cabem, widget.regua.mes]),
-    builder: (context, _) {
+  void initState() {
+    super.initState();
+    widget.regua.cabem.addListener(_regua);
+    widget.regua.mes.addListener(_regua);
+    widget.regua.perto.addListener(_chega);
+  }
+
+  @override
+  void dispose() {
+    widget.regua.cabem.removeListener(_regua);
+    widget.regua.mes.removeListener(_regua);
+    widget.regua.perto.removeListener(_chega);
+    super.dispose();
+  }
+
+  /// Quais dias são do mês à mostra: só muda nas semanas da emenda.
+  int _doMes(int m) {
+    final a = domingoDe(widget.w);
+    var r = 0;
+    for (var i = 0; i < 7; i++) {
+      if (mesNumero(mais(a, i)) == m) r |= 1 << i;
+    }
+    return r;
+  }
+
+  /// Longe da janela do rolo a semana é só um lugar vazio.
+  bool _veio = false;
+  bool get _perto {
+    final (a, z) = widget.regua.perto.value;
+    return _veio = _veio || (widget.w >= a && widget.w <= z);
+  }
+
+  void _chega() {
+    if (!_veio) {
+      if (_perto) setState(() {});
+      return;
+    }
+    // quem já passou se desfaz no caminho, e não todas juntas no fim
+    final (a, z) = widget.regua.perto.value;
+    if (widget.w >= a - 3 && widget.w <= z + 3) return;
+    setState(() {
+      _veio = false;
+      desmonta();
+      _guardados.clear();
+    });
+  }
+
+  (int, int) _visto = (-1, -1);
+  void _regua() {
+    if ((widget.regua.cabem.value, _doMes(widget.regua.mes.value)) != _visto) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) => !_perto || !podeMontar ? const SizedBox() : Builder(
+    builder: (context) {
+      _visto = (widget.regua.cabem.value, _doMes(widget.regua.mes.value));
       final r = widget.regua, a = domingoDe(widget.w), cabe = r.cabe, itens = widget.itens;
       final dias = [for (var i = 0; i < 7; i++) mais(a, i)];
       final longe = [for (final d in dias) mesNumero(d) != r.mes.value];
@@ -130,7 +197,7 @@ class _SemanaDoMesState extends State<SemanaDoMes> {
         for (final i in itens)
           if (i.t < cabe && (i.varios || dias[i.a] != widget.aberto)) i,
       ];
-      _guardados.removeWhere((k, _) => !vistos.any((i) => i.k == k));
+      _guardados.removeWhere((k, _) => k is String && !vistos.any((i) => i.k == k));
       final s = widget.escolha;
       final sel = s != null && s.$1.compareTo(dias[6]) <= 0 && s.$2.compareTo(a) >= 0
           ? (max(0, entreDias(a, s.$1)), min(6, entreDias(a, s.$2)), s.$1.compareTo(a) < 0, s.$2.compareTo(dias[6]) > 0)
@@ -142,7 +209,7 @@ class _SemanaDoMesState extends State<SemanaDoMes> {
             id: 'risco',
             child: const IgnorePointer(child: ColoredBox(color: Color.fromRGBO(22, 24, 29, .075))),
           ),
-          for (var c = 0; c < 7; c++) LayoutId(id: ('dia', c), child: _dia(c, dias[c], longe[c])),
+          for (var c = 0; c < 7; c++) _dia(c, dias[c]),
           if (sel != null)
             LayoutId(
               id: 'sel',
@@ -161,27 +228,25 @@ class _SemanaDoMesState extends State<SemanaDoMes> {
           for (var c = 0; c < 7; c++)
             if (dias[c] != widget.aberto) ...[
               if (itens.where((i) => i.t >= cabe && i.a <= c && i.z >= c).toList() case final l when l.isNotEmpty) ...[
-                LayoutId(id: ('pilha', c), child: _Pilha(l, longe[c])),
-                LayoutId(id: ('mais', c), child: _mais(dias[c], l.length)),
+                _peca(('pilha', c), (longe[c], widget.versao, cabe), () => _Pilha(l, longe[c])),
+                _peca(('mais', c), l.length, () => _mais(dias[c], l.length)),
               ],
-              LayoutId(id: ('n', c), child: _numero(dias[c], longe[c])),
+              _peca(('n', c), (longe[c], Agora.hoje, widget.pisca.$1 == dias[c] ? widget.pisca.$2 : 0), () => _numero(dias[c], longe[c])),
             ],
           for (final (j, f) in widget.fios.indexed) LayoutId(id: ('fio', j), child: IgnorePointer(child: _FioDaViagem(f))),
           for (final i in vistos)
-            LayoutId(
-              id: i.k,
-              child: _cartao(i, longe.sublist(i.a, i.z + 1).every((x) => x)),
-            ),
+            _cartao(i, longe.sublist(i.a, i.z + 1).every((x) => x)),
         ],
       );
     },
   );
 
-  Widget _dia(int c, String d, bool longe) {
+  Widget _dia(int c, String d) {
     final alvo = widget.alvo == d, foco = widget.foco == d;
     final n = widget.itens.where((i) => i.a <= c && i.z >= c).length;
-    final gesto = widget.alvo != null || widget.escolha != null;
-    return Semantics(
+    final gesto = widget.gesto, aceso = d != widget.aberto && (alvo || foco || (_em == c && !gesto));
+    final depressa = _em == c || alvo;
+    return _peca(('dia', c), (n, aceso, alvo, foco, depressa, alvo ? widget.corAlvo : null, Agora.hoje), () => Semantics(
       container: true,
       button: true,
       label: '${diasSemana[c]}, ${dataLonga(d)}${n > 0 ? ', $n ${n > 1 ? 'eventos' : 'evento'}' : ''}',
@@ -198,12 +263,8 @@ class _SemanaDoMesState extends State<SemanaDoMes> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(1, 4, 1, 3),
               child: Anda(
-                alvo: d == widget.aberto
-                    ? 0
-                    : alvo || foco || (_em == c && !gesto)
-                    ? 1
-                    : 0,
-                ms: _em == c || alvo ? 80 : 220,
+                alvo: aceso ? 1 : 0,
+                ms: depressa ? 80 : 220,
                 curva: Curves.ease,
                 construtor: (_, v) => CustomPaint(
                   painter: Pinta((cv, z) {
@@ -227,7 +288,7 @@ class _SemanaDoMesState extends State<SemanaDoMes> {
           ),
         ),
       ),
-    );
+    ));
   }
 
   Widget _numero(String d, bool longe) => Listener(

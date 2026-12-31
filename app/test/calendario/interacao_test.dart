@@ -2,8 +2,17 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meu_drive/comum/comum.dart';
+import 'package:meu_drive/nucleo/nucleo.dart';
+import 'package:meu_drive/secoes/anotacoes/pecas.dart' show FotoNota;
+import 'package:meu_drive/secoes/calendario/avisos.dart';
 import 'package:meu_drive/secoes/calendario/cartoes/cartao.dart' show Tamanho;
+import 'package:meu_drive/secoes/calendario/secao.dart';
+import 'package:meu_drive/secoes/calendario/vista/agenda.dart' show VistaAgenda;
+import 'package:meu_drive/secoes/calendario/vista/espia.dart' show Espia;
 import 'package:meu_drive/secoes/calendario/vista/fluxo.dart' show CartaoVivo;
+import 'package:meu_drive/secoes/calendario/vista/grade.dart';
+import 'package:meu_drive/secoes/calendario/vista/mes.dart' show VistaMes;
+import 'package:meu_drive/secoes/calendario/vista/mes_semana.dart' show SemanaDoMes;
 
 import 'apoio.dart';
 
@@ -155,6 +164,24 @@ void main() {
     await t.sendEventToBinding(rato.scroll(const Offset(0, 120)));
     await p.passa(1200);
     expect(p.c.d.substring(0, 7), '2027-01');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('mês: o anel do foco só aparece para quem anda pelo teclado', (t) async {
+    final p = Palco(t);
+    await p.monta();
+    Iterable<String?> aneis() => t.widgetList<SemanaDoMes>(find.byType(SemanaDoMes)).map((s) => s.foco).nonNulls;
+    await t.tapAt(p.c.viva!.lugarDoDia('2026-12-09')!.center, kind: PointerDeviceKind.mouse);
+    await p.passa();
+    await p.tecla(LogicalKeyboardKey.escape);
+    p.c.viva!.foca();
+    await p.passa(100);
+    expect(aneis(), isEmpty);
+    await p.tecla(LogicalKeyboardKey.arrowRight, espera: 100);
+    expect(aneis(), [p.c.d]);
+    await t.tapAt(const Offset(600, 40), kind: PointerDeviceKind.mouse);
+    await p.passa(100);
+    expect(aneis(), isEmpty);
     expect(t.takeException(), isNull);
   });
 
@@ -362,6 +389,129 @@ void main() {
     expect(p.loja.busca('Primeiro'), hasLength(1));
     expect(p.loja.calendarios.first.nome, 'Agenda');
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('trocar de vista no meio do caminho, sem sobras', (t) async {
+    final p = Palco(t);
+    await p.monta();
+    for (final k in [LogicalKeyboardKey.keyS, LogicalKeyboardKey.keyD, LogicalKeyboardKey.keyS, LogicalKeyboardKey.keyM]) {
+      await p.tecla(k, espera: 180);
+    }
+    await p.tecla(LogicalKeyboardKey.keyA, espera: 220);
+    await p.tecla(LogicalKeyboardKey.keyD, espera: 1500);
+    expect(find.byType(VistaGrade), findsOneWidget);
+    expect(find.byType(VistaMes), findsNothing);
+    expect(find.byType(VistaAgenda), findsNothing);
+    final f = t.state<VistaGradeState>(find.byType(VistaGrade)).cena.fluxo;
+    expect([for (final k in f.itens.keys) if (f.escondido(k)) k], isEmpty, reason: 'nenhum cartão fica escondido');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('roda: a cauda do embalo não conta, no mês e na semana', (t) async {
+    final p = Palco(t);
+    await p.monta();
+    final rato = TestPointer(1, PointerDeviceKind.mouse)..hover(const Offset(700, 500));
+    var ms = 0;
+    Future<void> empurra(bool lado) async {
+      for (final double d in [20, 60, 90, 80, 60, 45, 30, 20, 15, 12, 9, 7, 5, 4, 3, 2, 2, 1, 1]) {
+        ms += 16;
+        await t.sendEventToBinding(
+          rato.scroll(lado ? Offset(d, 0) : Offset(0, d), timeStamp: Duration(milliseconds: ms)),
+        );
+        await t.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    await empurra(false);
+    await p.passa(1200);
+    expect(p.c.d.substring(0, 7), '2027-01', reason: 'um empurrão, um mês');
+    await p.tecla(LogicalKeyboardKey.keyT);
+    await p.tecla(LogicalKeyboardKey.keyS, espera: 1000);
+    ms += 2000;
+    await empurra(true);
+    await p.passa(1200);
+    expect(p.c.d, '2027-01-05', reason: 'um empurrão, uma semana');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('janela: segue a rolagem, viaja a outro cartão e fecha no mesmo', (t) async {
+    final p = Palco(t);
+    await p.monta();
+    await p.tecla(LogicalKeyboardKey.keyS, espera: 1000);
+    await p.toca(cartao('Conversa sobre o app', Tamanho.bloco));
+    double topo() => t.getTopLeft(find.byType(Espia)).dy;
+    final y = topo(), c0 = t.getTopLeft(cartao('Conversa sobre o app', Tamanho.bloco)).dy;
+    t.state<VistaGradeState>(find.byType(VistaGrade)).rolaPara(-60);
+    await p.passa(900);
+    final andou = t.getTopLeft(cartao('Conversa sobre o app', Tamanho.bloco)).dy - c0;
+    expect(andou, closeTo(60, 1));
+    expect(topo() - y, closeTo(andou, 1.5));
+    await p.toca(cartao('Alinhamento da semana', Tamanho.bloco));
+    expect(find.byType(Espia), findsOneWidget);
+    expect((p.c.janela.value! as PedeEspia).id, p.loja.busca('Alinhamento').first.id);
+    await p.toca(cartao('Alinhamento da semana', Tamanho.bloco), espera: 1000);
+    expect(p.c.janela.value, isNull);
+    expect(find.byType(Espia), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('espiada: tarefas da página e a foto no cartão', (t) async {
+    final p = Palco(t);
+    await p.monta(
+      mais: (n) => n.documentos.lote([
+        MudancaDocumento.grava(Colecoes.notas, 'com-foto', {
+          'tipo': 'nota',
+          'titulo': 'Mudança',
+          'base': 'agenda',
+          'criada': '2026-12-20',
+          'capa': 'exemplo:210',
+          'props': {'quando': '2026-12-30T09:00/2026-12-30T10:00', 'tipo': 'evento'},
+          'ev': <String, Object?>{},
+          'doc': [
+            {
+              'type': 'taskList',
+              'content': [
+                for (final x in ['Caixas', 'Chaves'])
+                  {
+                    'type': 'taskItem',
+                    'attrs': {'checked': false},
+                    'content': [
+                      {'type': 'paragraph', 'content': [{'type': 'text', 'text': x}]},
+                    ],
+                  },
+              ],
+            },
+          ],
+        }),
+      ]),
+    );
+    p.c.espia(p.loja.evento('com-foto')!);
+    await p.passa();
+    expect(find.byType(FotoNota), findsOneWidget);
+    await p.toca(rotulo('Chaves'));
+    expect([for (final x in p.loja.tarefas(p.loja.evento('com-foto')!)) x.feito], [false, true]);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('lembrete avisa na hora, uma vez, e tocar abre o evento', (t) async {
+    final p = Palco(t);
+    await p.monta();
+    final a = AvisosFalsos();
+    var pediu = 0;
+    final s = SecaoCalendario(p.nucleo, avisos: a, aoPedirTela: () => pediu++);
+    await s.loja.carrega();
+    Agora.minutoFixo = 839;
+    s.vigia!.confere();
+    expect(a.mostrados, isEmpty);
+    Agora.minutoFixo = 840;
+    s.vigia!.confere();
+    s.vigia!.confere();
+    expect(a.mostrados.single.$2, 'Ligar para a oficina');
+    a.toca(a.mostrados.single.$1);
+    await p.passa();
+    expect(pediu, 1);
+    expect((s.c.janela.value! as PedeEspia).id, a.mostrados.single.$1);
+    s.dispose();
   });
 
   testWidgets('sem movimento, tudo muda na hora', (t) async {
