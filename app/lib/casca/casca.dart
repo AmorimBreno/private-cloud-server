@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../comum/efeitos.dart';
 import 'acessos.dart';
 import 'controle.dart';
 import 'css.dart';
@@ -294,6 +295,7 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
                 lado: _lado,
                 alta: alta,
                 troca: _troca,
+                leves: Efeitos.saoLeves(context),
               ),
             ),
           ),

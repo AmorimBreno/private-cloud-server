@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import '../comum/efeitos.dart';
+
 /// O fundo do app: seis manchas de cor sobre um cinza claro.
 ///
 /// Desenhado uma vez numa camada própria; o resto da tela muda por cima.
@@ -11,8 +13,11 @@ class Fundo extends StatelessWidget {
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      const RepaintBoundary(
-        child: CustomPaint(painter: _PintorFundo(), isComplex: true),
+      RepaintBoundary(
+        child: CustomPaint(
+          painter: _PintorFundo(leves: Efeitos.saoLeves(context)),
+          isComplex: true,
+        ),
       ),
       child,
     ],
@@ -20,7 +25,10 @@ class Fundo extends StatelessWidget {
 }
 
 class _PintorFundo extends CustomPainter {
-  const _PintorFundo();
+  const _PintorFundo({required this.leves});
+
+  /// Só o cinza, sem as manchas.
+  final bool leves;
 
   // raio x, raio y, centro x, centro y, cor; a primeira fica por cima
   static const _manchas = [
@@ -35,6 +43,7 @@ class _PintorFundo extends CustomPainter {
   @override
   void paint(Canvas canvas, Size s) {
     canvas.drawRect(Offset.zero & s, Paint()..color = const Color(0xffe8e9ed));
+    if (leves) return;
     for (final (rx, ry, x, y, cor) in _manchas.reversed) {
       canvas.save();
       canvas.translate(x * s.width, y * s.height);
@@ -51,5 +60,5 @@ class _PintorFundo extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PintorFundo v) => false;
+  bool shouldRepaint(_PintorFundo v) => v.leves != leves;
 }

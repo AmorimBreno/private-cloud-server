@@ -4,14 +4,20 @@ import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'casca/casca.dart';
+import 'dados/ajustes.dart';
 import 'dados/anexos.dart';
 import 'dados/anotacoes.dart';
 import 'dados/arquivos.dart';
+import 'dados/atualizacao.dart';
+import 'dados/central_avisos.dart';
 import 'dados/entretenimento.dart';
 import 'dados/pdf_nota.dart';
 import 'dados/servidor.dart';
+import 'dados/sistema.dart';
 import 'nucleo/nucleo.dart';
 import 'nucleo/nucleo_falso.dart';
+import 'secoes/ajustes/exemplos.dart' as aju;
+import 'secoes/ajustes/secao.dart';
 import 'secoes/arquivos/secao.dart';
 import 'secoes/anotacoes/exemplos.dart' as nota;
 import 'secoes/anotacoes/pecas.dart' show ApoioNotas;
@@ -30,6 +36,7 @@ Future<Nucleo> nucleoDeMostra() async {
   await nota.gravaExemplos(n);
   await ent.gravaExemplos(n);
   await cal.gravaExemplosDaAgenda(n);
+  aju.semeia(n);
   return n;
 }
 
@@ -43,7 +50,11 @@ class Montagem {
     Future<String?> Function()? escolhePdf,
     Anexos? anexos,
     Avisos? avisos,
-  }) {
+    Ajustes? ajustes,
+    AberturaComSistema? abertura,
+    Instalador? instalador,
+  }) : ajustes = ajustes ?? Ajustes() {
+    central = avisos == null ? null : CentralDeAvisos(avisos, this.ajustes);
     /// A imagem escolhida, já copiada para dentro do app.
     Future<String?> guarda() async {
       final c = await escolheImagem!();
@@ -85,13 +96,45 @@ class Montagem {
       aoAbrirObra: abreObra,
       aoAbrirLink: abreLink,
       imagem: anexos?.imagem,
-      avisos: avisos,
+      avisos: central?.canal(TipoAviso.eventos),
       aoPedirTela: () => controle.vaiSecao(calendario.id),
     );
     servidor = LojaServidor(nucleo);
+
+    // ---- Ajustes
+    final a = this.ajustes;
+    atualizacao = LojaAtualizacao(
+      nucleo,
+      a,
+      instalador: instalador,
+      avisos: central?.canal(TipoAviso.atualizacoes),
+    );
+    secaoAjustes = SecaoAjustes(
+      nucleo,
+      ajustes: a,
+      atualizacao: atualizacao,
+      servidor: servidor,
+      abertura: abertura,
+    );
+    if (central case final c?) {
+      calendario.vigia!.tambem = VigiaDeLancamentos(
+        calendario.loja,
+        c.canal(TipoAviso.lancamentos)..aoTocar = abreObra,
+        a,
+      ).confere;
+      envios = VigiaDeEnvios(nucleo, c.canal(TipoAviso.envios));
+      c.canal(TipoAviso.atualizacoes).aoTocar = (_) {
+        controle.vaiSecao(secaoAjustes.id);
+        secaoAjustes.mostra(Subtela.atualizacao);
+      };
+    }
+    // ----
+
     controle = ControleCasca(
       secoes: [arquivos, anotacoes, entretenimento, calendario],
       servidor: servidor,
+      extras: [secaoAjustes],
+      inicial: a.telaInicial,
     );
     arquivos.liga(controle);
     anotacoes.liga(controle);
@@ -130,12 +173,25 @@ class Montagem {
 
   /// Termina o que falta gravar e fecha o banco.
   Future<void> fecha() async {
-    await anotacoes.loja.grava();
-    await entretenimento.loja.guardado();
+    await grava();
     await nucleo.fecha();
   }
 
+  /// Só termina o que falta gravar; o app continua.
+  Future<void> grava() async {
+    await anotacoes.loja.grava();
+    await entretenimento.loja.guardado();
+    await ajustes.guardado();
+  }
+
   final Nucleo nucleo;
+  final Ajustes ajustes;
+
+  /// Nula sem avisos do sistema.
+  late final CentralDeAvisos? central;
+  VigiaDeEnvios? envios;
+  late final LojaAtualizacao atualizacao;
+  late final SecaoAjustes secaoAjustes;
   late final SecaoArquivos arquivos;
   late final SecaoAnotacoes anotacoes;
   late final SecaoEntretenimento entretenimento;

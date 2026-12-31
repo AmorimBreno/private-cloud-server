@@ -113,6 +113,9 @@ abstract interface class CacheArquivos {
   /// Deixa o arquivo sempre neste aparelho, baixando se preciso.
   Future<void> fixa(String item, bool fixado);
 
+  /// Os itens sempre neste aparelho. Nas pastas, `tamanho` é o de tudo dentro.
+  Future<List<ItemArquivo>> fixados();
+
   /// Solta o que não está fixado nem esperando envio.
   Future<void> limpa();
 }

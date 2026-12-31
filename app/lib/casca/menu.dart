@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../comum/cores.dart';
+import '../comum/efeitos.dart';
 import '../comum/icones.dart';
 
 import '../movimento/transicao.dart';
@@ -51,6 +52,15 @@ class Vidro extends StatelessWidget {
   Widget build(BuildContext context) {
     final o = opacidade.clamp(0.0, 1.0);
     Color com(Color c) => c.withValues(alpha: c.a * o);
+    final leves = Efeitos.saoLeves(context);
+    final miolo = ColoredBox(
+      color: com(leves ? Efeitos.semVidro(fundo) : fundo),
+      child: Opacity(
+        opacity: o,
+        alwaysIncludeSemantics: true,
+        child: child,
+      ),
+    );
     return CustomPaint(
       foregroundPainter: PintorCaixa(
         raio: raio,
@@ -61,17 +71,7 @@ class Vidro extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(raio),
-        child: BackdropFilter(
-          filter: filtro(o),
-          child: ColoredBox(
-            color: com(fundo),
-            child: Opacity(
-              opacity: o,
-              alwaysIncludeSemantics: true,
-              child: child,
-            ),
-          ),
-        ),
+        child: leves ? miolo : BackdropFilter(filter: filtro(o), child: miolo),
       ),
     );
   }

@@ -10,6 +10,7 @@ export 'caixa.dart';
 export 'campo.dart';
 export 'cores.dart';
 export 'dica.dart';
+export 'efeitos.dart';
 export 'estrelas.dart';
 export 'icones.dart';
 export 'interacao.dart';

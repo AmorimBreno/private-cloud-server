@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../movimento/pecas/base.dart';
 import '../movimento/transicao.dart';
 import 'cores.dart';
+import 'efeitos.dart';
 import 'superficie.dart';
 
 /// Janela por cima (diálogo), como `.ad-j`/`.ca-j`: o fundo vira uma imagem
@@ -118,7 +119,8 @@ class _JanelaState extends State<JanelaPorCima> with TickerProviderStateMixin {
     final r = _pagina.currentContext?.findRenderObject();
     if (r is! RenderRepaintBoundary || !r.hasSize || r.size.isEmpty) return;
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
-    _fundo.tira(r, dpr * .5);
+    // com efeitos leves o véu fica só no tom
+    if (!Efeitos.saoLeves(context)) _fundo.tira(r, dpr * .5);
   }
 
   void _parou() {

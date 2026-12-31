@@ -1,4 +1,4 @@
-/// Lembretes na hora certa, com o app aberto.
+/// Eventos e lembretes na hora certa, com o app aberto.
 library;
 
 import 'dart:async';
@@ -78,7 +78,7 @@ class AvisosDoWindows implements Avisos {
   }
 }
 
-/// Confere a cada minuto se chegou a hora de algum lembrete. O que passou com
+/// Confere a cada minuto se chegou a hora de algum evento ou lembrete. O que passou com
 /// o computador dormindo, no mesmo dia, avisa ao acordar.
 class VigiaDeLembretes {
   VigiaDeLembretes(this.loja, this.avisos) {
@@ -92,8 +92,12 @@ class VigiaDeLembretes {
   late int _ate;
   Timer? _tique;
 
+  /// Outra conferência que pega carona no mesmo relógio.
+  VoidCallback? tambem;
+
   void _marca() => _tique = Timer(Duration(seconds: 60 - DateTime.now().second), () {
     confere();
+    tambem?.call();
     _marca();
   });
 
@@ -107,7 +111,7 @@ class VigiaDeLembretes {
     final de = _ate;
     _ate = m;
     for (final e in loja.dia(hoje)) {
-      if (e.tipo != 'lembrete' || e.dia || e.feito || e.d != hoje || e.ini <= de || e.ini > m) continue;
+      if (e.tipo == 'lancamento' || e.dia || e.feito || e.d != hoje || e.ini <= de || e.ini > m) continue;
       final t = loja.texto(e);
       unawaited(avisos.mostra(e.id, e.titulo, t.isEmpty ? horaTexto(e.h) : '${horaTexto(e.h)}, $t'));
     }

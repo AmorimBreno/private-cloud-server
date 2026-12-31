@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../comum/efeitos.dart';
 import '../movimento/transicao.dart';
 import 'css.dart';
 
@@ -169,14 +170,17 @@ class PintorPainel extends CustomPainter {
     required this.lado,
     required this.alta,
     required this.troca,
+    this.leves = false,
   }) : super(repaint: Listenable.merge([tempo, lado]));
 
   final LinhaTempo tempo;
   final ValueListenable<double> lado;
   final bool alta;
   final Troca? troca;
+  final bool leves;
 
-  static const _fundo = Color.fromRGBO(255, 255, 255, .62);
+  Color get _fundo =>
+      leves ? Efeitos.painel : const Color.fromRGBO(255, 255, 255, .62);
   static const _sombra = Color.fromRGBO(30, 34, 50, .09);
 
   @override
@@ -244,7 +248,8 @@ class PintorPainel extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(PintorPainel v) => v.alta != alta || v.troca != troca;
+  bool shouldRepaint(PintorPainel v) =>
+      v.alta != alta || v.troca != troca || v.leves != leves;
 }
 
 double larguraLado(double recolhe) =>
