@@ -16,9 +16,6 @@ import 'secoes/calendario/secao.dart';
 import 'secoes/entretenimento/exemplos.dart' as ent;
 import 'secoes/entretenimento/secao.dart';
 
-/// `--dart-define=EXEMPLOS=true`: abre com os dados de mostra do design.
-const comExemplos = bool.fromEnvironment('EXEMPLOS');
-
 /// Tudo em memória, com os dados de mostra. Nada vai para o disco.
 Future<Nucleo> nucleoDeMostra() async {
   final n = NucleoFalso(conta: false);

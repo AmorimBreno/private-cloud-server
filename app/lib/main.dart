@@ -12,7 +12,8 @@ import 'montagem.dart';
 import 'nucleo/nucleo.dart';
 
 /// `--pasta=<caminho>`: Arquivos mostra uma pasta deste aparelho no lugar do
-/// servidor. `--dados=<caminho>`: onde guardar banco e cache.
+/// servidor. `--dados=<caminho>`: onde guardar banco e cache. `--mostra`: dados
+/// de exemplo, só na memória.
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   String? opcao(String nome) => args
@@ -22,7 +23,7 @@ Future<void> main(List<String> args) async {
 
   final Montagem m;
   try {
-    final nucleo = comExemplos
+    final nucleo = args.contains('--mostra')
         ? await nucleoDeMostra()
         : await abreNucleo(pasta: opcao('dados'));
     var fonte = Arquivos.servidor;

@@ -33,6 +33,7 @@ Type: filesandordirs; Name: "{app}\data"
 
 [Icons]
 Name: "{autoprograms}\Meu Drive"; Filename: "{app}\meu_drive.exe"
+Name: "{autoprograms}\Meu Drive (dados de exemplo)"; Filename: "{app}\meu_drive.exe"; Parameters: "--mostra"
 Name: "{autodesktop}\Meu Drive"; Filename: "{app}\meu_drive.exe"
 
 [Run]
