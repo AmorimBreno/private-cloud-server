@@ -33,9 +33,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app/nucleo
-        if: hashFiles('app/nucleo/Cargo.toml') != ''
       - run: flutter pub get
       - run: flutter build windows --release
+      - name: Abrir o app e fotografar
+        shell: pwsh
+        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Saida build/prova
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prova-windows
+          path: app/build/prova
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: meu-drive-windows

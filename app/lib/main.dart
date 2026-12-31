@@ -1,43 +1,44 @@
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/widgets.dart';
 
-import 'casca/fundo.dart';
-import 'comum/tipo.dart';
-import 'secoes/arte_provisoria.dart';
-import 'secoes/item_pasta.dart';
+import 'casca/casca.dart';
+import 'comum/comum.dart';
+import 'secoes/provisoria.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const MeuDrive());
+  final janela = await JanelaSistema.abre();
+  final controle = ControleCasca(
+    secoes: [for (final s in Provisoria.todas) s],
+    servidor: ValueNotifier(EstadoServidor.desligado),
+  );
+  runApp(MeuDrive(controle: controle, janela: janela));
 }
 
+/// A raiz: textos, atalhos do sistema, menus por cima e a casca.
 class MeuDrive extends StatelessWidget {
-  const MeuDrive({super.key});
+  const MeuDrive({super.key, required this.controle, required this.janela});
+  final ControleCasca controle;
+  final Janela janela;
 
   @override
-  Widget build(BuildContext context) {
-    final pastas = pastasExemplo();
-    return WidgetsApp(
-      title: 'Meu Drive',
-      color: const Color(0xffe8e9ed),
-      debugShowCheckedModeBanner: false,
-      textStyle: figtree(14),
-      builder: (_, _) => Fundo(
-        child: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.all(20),
-              sliver: SliverGrid.builder(
-                gridDelegate: const GradeAuto(),
-                itemCount: 500,
-                itemBuilder: (_, i) {
-                  final p = pastas[i % pastas.length];
-                  return ItemPasta(nome: p.nome, itens: p.itens, pele: p.pele);
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => WidgetsApp(
+    title: 'Meu Drive',
+    color: const Color(0xffe8e9ed),
+    debugShowCheckedModeBanner: false,
+    locale: const Locale('pt', 'BR'),
+    supportedLocales: const [Locale('pt', 'BR')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    textStyle: figtree(14),
+    pageRouteBuilder: <T>(ajustes, monta) => PageRouteBuilder<T>(
+      settings: ajustes,
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (c, _, _) => monta(c),
+    ),
+    home: ScrollConfiguration(
+      behavior: const RolagemDoDesign(),
+      child: Casca(controle: controle, janela: janela),
+    ),
+  );
 }
