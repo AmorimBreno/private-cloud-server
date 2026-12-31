@@ -116,6 +116,10 @@ class ControleCalendario extends ChangeNotifier {
 
   void Function(String id)? aoAbrirPagina;
 
+  /// A hora do topo ao sair da grade e quando foi: trocar de dia para semana
+  /// logo em seguida mantém a altura.
+  (double, DateTime)? saiuDaGrade;
+
   /// Troca de vista, de dia, ou dos dois. [quieto]: foi a própria vista que
   /// andou, e ela não precisa ir a lugar nenhum.
   void vai({Vista? vista, String? d, bool quieto = false}) {

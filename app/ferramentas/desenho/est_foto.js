@@ -1,0 +1,10 @@
+const L=require('./lib');
+const clip={x:233,y:57,width:1047,height:823};
+L.app('Entretenimento',async p=>{const f=n=>p.screenshot({path:'../estante/fotos/d-'+n+'.png',clip});await p.waitForTimeout(1500);
+ await f('aberta');
+ await p.mouse.click(740,290);await p.waitForTimeout(3000);await p.mouse.move(640,875);await p.waitForTimeout(300);await f('fileira');
+ for(let i=0;i<4;i++){await p.keyboard.press('ArrowRight');await p.waitForTimeout(150)};await p.waitForTimeout(1500);await f('lamina');
+ await p.keyboard.press('End');await p.waitForTimeout(2500);await f('fim');
+ await p.keyboard.press('Home');await p.waitForTimeout(2500);
+ for(let i=0;i<9;i++){await p.keyboard.press('ArrowRight');await p.waitForTimeout(150)};await p.waitForTimeout(1500);await f('fila');
+},{pat:h=>h.replace("ENT.LER = ['livro'","ENT.arte = null; ENT.LER = ['livro'")});
