@@ -42,3 +42,13 @@ if ($p.HasExited) { Write-Error 'O app fechou durante a troca de seções'; exit
 "depois: memoria $([math]::Round($p.PrivateMemorySize64 / 1MB)) MB privada, $([math]::Round($p.WorkingSet64 / 1MB)) MB em uso" | Tee-Object -Append "$Saida/numeros.txt"
 $p.CloseMainWindow() | Out-Null; Start-Sleep 3
 if (-not $p.HasExited) { 'nao fechou em 3 s' | Tee-Object -Append "$Saida/numeros.txt"; $p.Kill() }
+
+# As fotos também saem reduzidas no registro, para quem só tem acesso a ele.
+$jpg = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+$q = New-Object System.Drawing.Imaging.EncoderParameters 1
+$q.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 70L
+foreach ($f in Get-ChildItem "$Saida/*.png") {
+  $a = [System.Drawing.Image]::FromFile($f.FullName); $m = New-Object System.IO.MemoryStream
+  $a.Save($m, $jpg, $q); $a.Dispose()
+  Write-Output "FOTO $($f.BaseName) $([Convert]::ToBase64String($m.ToArray()))"
+}
