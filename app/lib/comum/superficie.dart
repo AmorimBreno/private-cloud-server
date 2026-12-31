@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import 'cores.dart';
+import 'efeitos.dart';
 
 /// Sombra de `box-shadow` (sigma = desfoque / 2, como no CSS).
 BoxShadow sombraCss(double y, double desfoque, double alfa, [Color? cor]) =>
@@ -80,13 +81,18 @@ class Vidro extends SingleChildRenderObjectWidget {
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderVidro(this)..veste(this, BackdropGroup.of(context)?.backdropKey);
+      _RenderVidro(this)..veste(
+        this,
+        BackdropGroup.of(context)?.backdropKey,
+        Efeitos.saoLeves(context),
+      );
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) =>
       (renderObject as _RenderVidro).veste(
         this,
         BackdropGroup.of(context)?.backdropKey,
+        Efeitos.saoLeves(context),
       );
 }
 
@@ -101,8 +107,14 @@ class _RenderVidro extends RenderProxyBox {
   final _bd = LayerHandle<BackdropFilterLayer>();
   final _op = LayerHandle<OpacityLayer>();
 
-  void veste(Vidro v, BackdropKey? chave) {
+  /// Com efeitos leves, 0 e uma cor que dispensa o desfoque.
+  double _desfoque = 0;
+  Color _cor = Cores.menu;
+
+  void veste(Vidro v, BackdropKey? chave, bool leves) {
     _v = v;
+    _desfoque = leves ? 0 : v.desfoque;
+    _cor = leves && v.desfoque > 0 ? Efeitos.semVidro(v.cor) : v.cor;
     _chave = chave;
     if (v.repinta != _repinta) {
       if (attached) {
@@ -116,7 +128,7 @@ class _RenderVidro extends RenderProxyBox {
   }
 
   @override
-  bool get alwaysNeedsCompositing => _v.desfoque > 0;
+  bool get alwaysNeedsCompositing => _desfoque > 0;
 
   @override
   void attach(PipelineOwner owner) {
@@ -172,7 +184,7 @@ class _RenderVidro extends RenderProxyBox {
     void conteudo(PaintingContext c, Offset o) {
       c.canvas.drawRRect(
         RRect.fromRectAndRadius(o & size, r),
-        Paint()..color = _v.cor.withValues(alpha: _v.cor.a * a),
+        Paint()..color = _cor.withValues(alpha: _cor.a * a),
       );
       if (child == null) return;
       if (a >= 1) {
@@ -188,7 +200,7 @@ class _RenderVidro extends RenderProxyBox {
       }
     }
 
-    if (_v.desfoque > 0) {
+    if (_desfoque > 0) {
       _cr.layer = context.pushClipRRect(
         needsCompositing,
         offset,
@@ -201,8 +213,8 @@ class _RenderVidro extends RenderProxyBox {
               // Cor por dentro: por cima do desfoque ela vira quadrados de 8 px
               // no Impeller.
               outer: ui.ImageFilter.blur(
-                sigmaX: _v.desfoque,
-                sigmaY: _v.desfoque,
+                sigmaX: _desfoque,
+                sigmaY: _desfoque,
                 tileMode: TileMode.mirror,
               ),
               inner: ColorFilter.matrix(_saturacaoEAlfa(_v.saturacao, a)),
