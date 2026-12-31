@@ -1,17 +1,19 @@
-@TestOn('linux')
+@TestOn('linux || windows')
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meu_drive/nucleo/nucleo.dart';
 
 /// Precisa da biblioteca: `cargo build` em `nucleo/`. Vale a mais nova.
+final _nome = Platform.isWindows ? 'nucleo.dll' : 'libnucleo.so';
 final _lib =
     ([
             'release',
             'debug',
-          ].map((p) => File('nucleo/target/$p/libnucleo.so').absolute).where((f) => f.existsSync()).toList()
+          ].map((p) => File('nucleo/target/$p/$_nome').absolute).where((f) => f.existsSync()).toList()
           ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync())))
         .firstOrNull
         ?.path;
@@ -91,7 +93,8 @@ void main() {
     expect(File(await n.arquivos.abre(Arquivos.servidor, i.id)).readAsStringSync(), 'oi');
     final t = (await n.transferencias.lista()).single;
     expect((t.item, t.estado), (i.id, EstadoTransferencia.esperandoRede));
-    expect((await n.sincronia.pendentes()).single.descricao, 'Enviar a.txt');
+    final p = (await n.sincronia.pendentes()).single;
+    expect((p.descricao, p.acao, p.nome, p.onde), ('Enviar a.txt', AcaoPendente.envia, 'a.txt', ''));
     await n.transferencias.cancela(t.id);
     expect((await n.arquivos.lista(Arquivos.servidor, '')).total, 0);
     await n.cache.defineLimite(arquivos: 1000);
@@ -99,6 +102,28 @@ void main() {
     await expectLater(
       n.conta.entra(servidor: 'http://127.0.0.1:9', usuario: 'x', senha: 'y', aparelho: 'z'),
       throwsA(isA<ErroNucleo>().having((e) => e.codigo, 'codigo', CodigoErro.semConexao)),
+    );
+  });
+
+  test('sem conta: quem está no endereço, lixeira guardada, aparelhos', () async {
+    Matcher erro(CodigoErro c) => throwsA(isA<ErroNucleo>().having((e) => e.codigo, 'codigo', c));
+    final http = await HttpServer.bind('127.0.0.1', 0);
+    var destes = true;
+    http.listen((p) {
+      p.response.write(destes ? '{"initialized":true,"server_name":"Casa","server_version":"0.7.0"}' : '<html>');
+      unawaited(p.response.close());
+    });
+    final s = await n.conta.situacao('127.0.0.1:${http.port}/');
+    expect((s.endereco, s.nome, s.versao, s.temDono), ('http://127.0.0.1:${http.port}', 'Casa', '0.7.0', true));
+    destes = false;
+    await expectLater(n.conta.situacao('127.0.0.1:${http.port}'), erro(CodigoErro.naoSuportado));
+    await http.close(force: true);
+    final l = await n.lixeira.lista();
+    expect((l.itens, l.daRede), (isEmpty, false));
+    await expectLater(n.aparelhos.lista(), erro(CodigoErro.semConta));
+    await expectLater(
+      n.atualizacoes.baixa(const VersaoNova(id: 'x', versao: '9', bytes: 1)).toList(),
+      erro(CodigoErro.naoEncontrado),
     );
   });
 
@@ -129,6 +154,16 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
     expect(await n.sincronia.conflitos(), isEmpty);
+    final lixo = (await n.lixeira.lista()).itens.where((x) => x.id == i.id).toList();
+    expect((lixo.single.tipo, lixo.single.tamanho), (TipoLixo.arquivo, 3000000));
+    final mudouLixo = n.lixeira.observa().first;
+    final feito = await n.lixeira.excluiDeVez(lixo);
+    expect((feito.feitos, feito.falhas), ([i.id], isEmpty));
+    await mudouLixo.timeout(const Duration(seconds: 5));
+    final este = (await n.aparelhos.lista()).first;
+    expect((este.nome, este.este, este.versao), ('Ponte', true, versaoDoApp));
+    expect((await n.aparelhos.renomeia(este.id, 'Ponte 2')).nome, 'Ponte 2');
+    expect(n.conta.sessao?.aparelho, 'Ponte 2');
     await n.conta.sai();
     expect(n.conta.sessao, isNull);
     await escuta.cancel();
