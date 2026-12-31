@@ -55,3 +55,15 @@ jobs:
           name: meu-drive-windows
           path: app/build/windows/x64/runner/Release
           retention-days: 7
+      - name: Montar o instalador
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DVersao=0.1.${{ github.run_number }}" instalador\meu_drive.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalar-meu-drive
+          path: app/build/instalador
+          retention-days: 14
