@@ -3,6 +3,7 @@
 // ignore_for_file: deprecated_member_use
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:window_manager/legacy.dart';
 
@@ -59,27 +60,30 @@ class JanelaSistema extends ChangeNotifier
     return j;
   }
 
-  Future<void> Function()? _guarda;
+  VoidCallback? _aoFechar;
 
-  /// O que terminar de gravar antes de a janela sumir, por qualquer caminho de
-  /// fechar. Não segura o fechamento por mais de dois segundos.
-  Future<void> aoFechar(Future<void> Function() guarda) async {
-    _guarda = guarda;
+  /// Quem decide o que acontece ao fechar, por qualquer caminho. A janela só
+  /// some com [esconde] e o app só termina com [encerra].
+  Future<void> aoFechar(VoidCallback f) async {
+    _aoFechar = f;
     await windowManager.setPreventClose(true);
   }
 
   @override
-  void onWindowClose() async {
-    final g = _guarda;
-    if (g == null) return;
-    _guarda = null;
-    try {
-      await windowManager.hide();
-      await g().timeout(const Duration(seconds: 2));
-    } on Object catch (e) {
-      stderr.writeln('ao fechar: $e');
-    }
-    await windowManager.destroy();
+  void onWindowClose() => _aoFechar?.call();
+
+  /// Abriram o app de novo com este ainda rodando (`windows/runner/instancia`).
+  void aoReabrir(VoidCallback f) => const MethodChannel('meu_drive/instancia')
+      .setMethodCallHandler((c) async => c.method == 'abre' ? f() : null);
+
+  Future<void> esconde() => windowManager.hide();
+  Future<void> encerra() => windowManager.destroy();
+
+  /// Traz a janela para a frente, escondida ou minimizada.
+  Future<void> mostra() async {
+    if (await windowManager.isMinimized()) await windowManager.restore();
+    await windowManager.show();
+    await windowManager.focus();
   }
 
   bool _maximizada = false;
