@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show max;
 
 import 'nucleo.dart';
 
@@ -579,15 +580,20 @@ class CacheFalso implements CacheArquivos {
   final NucleoFalso _n;
   int _limite = 5 * 1024 * 1024 * 1024, _limiteMini = 500 * 1024 * 1024;
 
+  /// Pastas fixadas e bytes que não estão entre os arquivos, para a mostra.
+  final List<ItemArquivo> semeados = [];
+  int vistos = 0, miniaturas = 0;
+  final _soltos = <String, ItemArquivo>{};
+
   Iterable<ItemArquivo> _com(EstadoLocal e) => _n._nos[Arquivos.servidor]!.values.where((i) => i.estado == e);
 
   @override
   Future<UsoCache> uso() => _n._responde(
     () => UsoCache(
-      arquivos: _com(EstadoLocal.noCache).fold(0, (s, i) => s + i.tamanho),
-      fixados: _com(EstadoLocal.fixado).fold(0, (s, i) => s + i.tamanho),
+      arquivos: _com(EstadoLocal.noCache).fold(vistos, (s, i) => s + i.tamanho),
+      fixados: semeados.followedBy(_com(EstadoLocal.fixado)).fold(0, (s, i) => s + i.tamanho),
       limite: _limite,
-      miniaturas: 0,
+      miniaturas: miniaturas,
       limiteMiniaturas: _limiteMini,
     ),
   );
@@ -597,13 +603,24 @@ class CacheFalso implements CacheArquivos {
     _limiteMini = miniaturas ?? _limiteMini;
   });
   @override
+  Future<List<ItemArquivo>> fixados() => _n._responde(() => [...semeados, ..._com(EstadoLocal.fixado)]);
+  @override
   Future<void> fixa(String item, bool fixado) => _n._responde(() {
+    final p = _soltos[item] ?? semeados.where((i) => i.id == item).firstOrNull;
+    if (p != null) {
+      semeados.removeWhere((i) => i.id == item);
+      if (fixado) semeados.add(p);
+      if (_soltos.containsKey(item) == fixado) vistos = max(0, vistos + (fixado ? -p.tamanho : p.tamanho));
+      fixado ? _soltos.remove(item) : _soltos[item] = p;
+      return;
+    }
     final i = _n.arquivos._i(Arquivos.servidor, item);
     _n._nos[Arquivos.servidor]![item] = _copiaI(i, estado: fixado ? EstadoLocal.fixado : EstadoLocal.noCache);
     _n.arquivos._avisa(Arquivos.servidor, i.pai);
   });
   @override
   Future<void> limpa() => _n._responde(() {
+    vistos = 0;
     for (final i in _com(EstadoLocal.noCache).toList()) {
       _n._nos[Arquivos.servidor]![i.id] = _copiaI(i, estado: EstadoLocal.soNaNuvem);
     }
@@ -811,6 +828,9 @@ class AtualizacoesFalsas implements Atualizacoes {
 
   /// O teste empurra o andamento por aqui; em 1 o instalador existe.
   StreamController<double>? andamento;
+
+  /// Na mostra ninguém empurra: ela anda sozinha.
+  bool anda = false;
   bool _baixada = false;
 
   @override
@@ -821,7 +841,10 @@ class AtualizacoesFalsas implements Atualizacoes {
   @override
   Stream<double> baixa(VersaoNova versao) {
     final c = andamento = StreamController<double>();
-    return c.stream.map((x) {
+    final s = anda
+        ? Stream.periodic(const Duration(milliseconds: 180), (i) => (i + 1) / 20).take(20)
+        : c.stream;
+    return s.map((x) {
       _baixada = x >= 1;
       return x;
     });
