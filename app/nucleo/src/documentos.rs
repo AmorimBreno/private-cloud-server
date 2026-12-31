@@ -124,7 +124,10 @@ pub fn apaga(c: &Connection, colecao: &str, id: &str) -> Res<()> {
             .prepare_cached("SELECT EXISTS(SELECT 1 FROM docs WHERE colecao=?1 AND id=?2 AND remoto IS NOT NULL AND remoto_apagado=0)")?
             .query_row([colecao, id], |l| l.get(0))?;
         if no_ar || subiu {
-            return fila::poe(c, fila::APAGAR, entidade, &remoto, "Apagar", false);
+            let nome: Option<String> = c
+                .prepare_cached("SELECT CAST(coalesce(json_extract(corpo,'$.titulo'),json_extract(corpo,'$.nome')) AS TEXT) FROM docs WHERE colecao=?1 AND id=?2")?
+                .query_row([colecao, id], |l| l.get(0))?;
+            return fila::poe(c, fila::APAGAR, entidade, &remoto, format!("Apagar {}", nome.unwrap_or_default()).trim(), false);
         }
     }
     c.prepare_cached("DELETE FROM docs WHERE colecao=?1 AND id=?2")?.execute([colecao, id])?;

@@ -132,6 +132,15 @@ impl Miniaturas {
         }
     }
 
+    /// Solta o arquivo do banco. Quem pedir depois disto fica sem miniatura.
+    pub fn fecha(&self) {
+        let mut g = self.guarda.lock().unwrap();
+        g.anota_usos();
+        if let Ok(c) = Connection::open_in_memory() {
+            g.c = c;
+        }
+    }
+
     pub fn uso(&self) -> (i64, i64) {
         let g = self.guarda.lock().unwrap();
         (g.total, g.limite)

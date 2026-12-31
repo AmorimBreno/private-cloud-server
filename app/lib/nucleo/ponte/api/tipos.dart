@@ -7,7 +7,66 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`, `hash`, `hash`, `partial_cmp`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`, `hash`, `hash`, `partial_cmp`
+
+enum AcaoPendente { envia, grava, cria, renomeia, move, copia, apaga }
+
+class AlvoLixeira {
+  final String id;
+  final TipoLixo tipo;
+
+  const AlvoLixeira({required this.id, required this.tipo});
+
+  @override
+  int get hashCode => id.hashCode ^ tipo.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AlvoLixeira &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          tipo == other.tipo;
+}
+
+class Aparelho {
+  final String id;
+  final String nome;
+  final TipoAparelho tipo;
+  final PlatformInt64 vistoEm;
+  final bool este;
+  final String versao;
+
+  const Aparelho({
+    required this.id,
+    required this.nome,
+    required this.tipo,
+    required this.vistoEm,
+    required this.este,
+    required this.versao,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      nome.hashCode ^
+      tipo.hashCode ^
+      vistoEm.hashCode ^
+      este.hashCode ^
+      versao.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Aparelho &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          nome == other.nome &&
+          tipo == other.tipo &&
+          vistoEm == other.vistoEm &&
+          este == other.este &&
+          versao == other.versao;
+}
 
 class AvisoConta {
   final Sessao? sessao;
@@ -74,6 +133,8 @@ class AvisoPonte {
   final Transferencia? transferencia;
   final EstadoSincronia? sincronia;
   final AvisoConta? conta;
+  final bool lixeira;
+  final AvisoVersao? versao;
 
   const AvisoPonte({
     this.documentos,
@@ -81,6 +142,8 @@ class AvisoPonte {
     this.transferencia,
     this.sincronia,
     this.conta,
+    required this.lixeira,
+    this.versao,
   });
 
   static Future<AvisoPonte> default_() =>
@@ -92,7 +155,9 @@ class AvisoPonte {
       pasta.hashCode ^
       transferencia.hashCode ^
       sincronia.hashCode ^
-      conta.hashCode;
+      conta.hashCode ^
+      lixeira.hashCode ^
+      versao.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -103,7 +168,28 @@ class AvisoPonte {
           pasta == other.pasta &&
           transferencia == other.transferencia &&
           sincronia == other.sincronia &&
-          conta == other.conta;
+          conta == other.conta &&
+          lixeira == other.lixeira &&
+          versao == other.versao;
+}
+
+/// Quanto já desceu de uma versão nova do app, de 0 a 1.
+class AvisoVersao {
+  final String id;
+  final double parte;
+
+  const AvisoVersao({required this.id, required this.parte});
+
+  @override
+  int get hashCode => id.hashCode ^ parte.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AvisoVersao &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          parte == other.parte;
 }
 
 enum CampoOrdem { nome, data, tamanho, tipo }
@@ -138,6 +224,9 @@ class Conflito {
   final String doServidor;
   final PlatformInt64 em;
   final String? copia;
+  final PlatformInt64? minhaEm;
+  final PlatformInt64? doServidorEm;
+  final String? aparelho;
 
   const Conflito({
     required this.id,
@@ -148,6 +237,9 @@ class Conflito {
     required this.doServidor,
     required this.em,
     this.copia,
+    this.minhaEm,
+    this.doServidorEm,
+    this.aparelho,
   });
 
   @override
@@ -159,7 +251,10 @@ class Conflito {
       minha.hashCode ^
       doServidor.hashCode ^
       em.hashCode ^
-      copia.hashCode;
+      copia.hashCode ^
+      minhaEm.hashCode ^
+      doServidorEm.hashCode ^
+      aparelho.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -173,7 +268,38 @@ class Conflito {
           minha == other.minha &&
           doServidor == other.doServidor &&
           em == other.em &&
-          copia == other.copia;
+          copia == other.copia &&
+          minhaEm == other.minhaEm &&
+          doServidorEm == other.doServidorEm &&
+          aparelho == other.aparelho;
+}
+
+class ConteudoLixeira {
+  final List<ItemLixeira> itens;
+  final PlatformInt64 bytes;
+  final int dias;
+  final bool daRede;
+
+  const ConteudoLixeira({
+    required this.itens,
+    required this.bytes,
+    required this.dias,
+    required this.daRede,
+  });
+
+  @override
+  int get hashCode =>
+      itens.hashCode ^ bytes.hashCode ^ dias.hashCode ^ daRede.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ConteudoLixeira &&
+          runtimeType == other.runtimeType &&
+          itens == other.itens &&
+          bytes == other.bytes &&
+          dias == other.dias &&
+          daRede == other.daRede;
 }
 
 class Documento {
@@ -446,6 +572,61 @@ class ItemArquivo {
           estilo == other.estilo;
 }
 
+class ItemLixeira {
+  final String id;
+  final TipoLixo tipo;
+  final String nome;
+  final TipoItem item;
+  final PlatformInt64 tamanho;
+  final PlatformInt64 apagadoEm;
+  final PlatformInt64 somaEm;
+  final String onde;
+  final String? hash;
+  final String? estilo;
+
+  const ItemLixeira({
+    required this.id,
+    required this.tipo,
+    required this.nome,
+    required this.item,
+    required this.tamanho,
+    required this.apagadoEm,
+    required this.somaEm,
+    required this.onde,
+    this.hash,
+    this.estilo,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      tipo.hashCode ^
+      nome.hashCode ^
+      item.hashCode ^
+      tamanho.hashCode ^
+      apagadoEm.hashCode ^
+      somaEm.hashCode ^
+      onde.hashCode ^
+      hash.hashCode ^
+      estilo.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ItemLixeira &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          tipo == other.tipo &&
+          nome == other.nome &&
+          item == other.item &&
+          tamanho == other.tamanho &&
+          apagadoEm == other.apagadoEm &&
+          somaEm == other.somaEm &&
+          onde == other.onde &&
+          hash == other.hash &&
+          estilo == other.estilo;
+}
+
 class Miniatura {
   final Uint8List bytes;
   final int largura;
@@ -493,6 +674,9 @@ class MudancaDocumento {
 
 class MudancaPendente {
   final String id;
+  final AcaoPendente acao;
+  final String nome;
+  final String onde;
   final String descricao;
   final PlatformInt64 em;
   final int tentativas;
@@ -500,6 +684,9 @@ class MudancaPendente {
 
   const MudancaPendente({
     required this.id,
+    required this.acao,
+    required this.nome,
+    required this.onde,
     required this.descricao,
     required this.em,
     required this.tentativas,
@@ -509,6 +696,9 @@ class MudancaPendente {
   @override
   int get hashCode =>
       id.hashCode ^
+      acao.hashCode ^
+      nome.hashCode ^
+      onde.hashCode ^
       descricao.hashCode ^
       em.hashCode ^
       tentativas.hashCode ^
@@ -520,6 +710,9 @@ class MudancaPendente {
       other is MudancaPendente &&
           runtimeType == other.runtimeType &&
           id == other.id &&
+          acao == other.acao &&
+          nome == other.nome &&
+          onde == other.onde &&
           descricao == other.descricao &&
           em == other.em &&
           tentativas == other.tentativas &&
@@ -599,6 +792,27 @@ class ResultadoItens {
           falhas == other.falhas;
 }
 
+class ResultadoLixeira {
+  final List<String> feitos;
+  final List<Falha> falhas;
+
+  const ResultadoLixeira({required this.feitos, required this.falhas});
+
+  static Future<ResultadoLixeira> default_() =>
+      PonteNucleo.instance.api.crateApiTiposResultadoLixeiraDefault();
+
+  @override
+  int get hashCode => feitos.hashCode ^ falhas.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ResultadoLixeira &&
+          runtimeType == other.runtimeType &&
+          feitos == other.feitos &&
+          falhas == other.falhas;
+}
+
 enum SentidoTransferencia { envio, recebimento }
 
 class Sessao {
@@ -625,6 +839,37 @@ class Sessao {
           aparelho == other.aparelho;
 }
 
+/// O que um servidor diz de si antes de alguém entrar.
+class SituacaoServidor {
+  final String endereco;
+  final String nome;
+  final String versao;
+  final bool temDono;
+
+  const SituacaoServidor({
+    required this.endereco,
+    required this.nome,
+    required this.versao,
+    required this.temDono,
+  });
+
+  @override
+  int get hashCode =>
+      endereco.hashCode ^ nome.hashCode ^ versao.hashCode ^ temDono.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SituacaoServidor &&
+          runtimeType == other.runtimeType &&
+          endereco == other.endereco &&
+          nome == other.nome &&
+          versao == other.versao &&
+          temDono == other.temDono;
+}
+
+enum TipoAparelho { computador, celular }
+
 enum TipoFonte { servidor, pastaLocal }
 
 enum TipoItem {
@@ -639,6 +884,8 @@ enum TipoItem {
   compactado,
   outro,
 }
+
+enum TipoLixo { arquivo, nota, caderno, tabela }
 
 class Transferencia {
   final String id;
@@ -724,4 +971,39 @@ class UsoCache {
           limite == other.limite &&
           miniaturas == other.miniaturas &&
           limiteMiniaturas == other.limiteMiniaturas;
+}
+
+class VersaoNova {
+  final String id;
+  final String versao;
+  final PlatformInt64 bytes;
+  final List<String> novidades;
+  final bool obrigatoria;
+
+  const VersaoNova({
+    required this.id,
+    required this.versao,
+    required this.bytes,
+    required this.novidades,
+    required this.obrigatoria,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      versao.hashCode ^
+      bytes.hashCode ^
+      novidades.hashCode ^
+      obrigatoria.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VersaoNova &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          versao == other.versao &&
+          bytes == other.bytes &&
+          novidades == other.novidades &&
+          obrigatoria == other.obrigatoria;
 }

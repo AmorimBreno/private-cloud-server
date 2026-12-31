@@ -18,6 +18,8 @@ futures-util = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "tiff"] }
 jpeg-decoder = { version = "0.3", default-features = false }
 notify = "8"
+# O mesmo que o reqwest já traz: aqui, só o SHA-256 das versões do app.
+ring = "0.17"
 reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "stream", "rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

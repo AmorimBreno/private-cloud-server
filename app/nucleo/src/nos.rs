@@ -15,7 +15,7 @@ pub const FONTE: &str = "servidor";
 pub const NO: &str = "node";
 
 const COLUNAS: &str = "n.id,n.pai,n.nome,n.tipo,n.tamanho,n.mudado_em,n.mime,n.hash,n.largura,n.altura,n.estilo,n.conteudo_meu,
-  c.fixado, EXISTS(SELECT 1 FROM fila f WHERE f.entidade='node' AND f.entidade_id=n.id)";
+  CASE WHEN n.pasta=1 THEN EXISTS(SELECT 1 FROM fixados WHERE no=n.id) ELSE c.fixado END, EXISTS(SELECT 1 FROM fila f WHERE f.entidade='node' AND f.entidade_id=n.id)";
 const DE: &str = "FROM nos n LEFT JOIN cache c ON c.no=n.id";
 const TIPOS: [TipoItem; 10] = [
     TipoItem::Pasta,
@@ -34,8 +34,12 @@ pub fn numero_do_tipo(t: TipoItem) -> i64 {
     TIPOS.iter().position(|x| *x == t).unwrap() as i64
 }
 
+pub fn tipo_do_numero(n: i64) -> TipoItem {
+    TIPOS[(n as usize).min(9)]
+}
+
 fn linha(l: &Row) -> rusqlite::Result<ItemArquivo> {
-    let tipo = TIPOS[(l.get::<_, i64>(3)? as usize).min(9)];
+    let tipo = tipo_do_numero(l.get(3)?);
     Ok(ItemArquivo {
         fonte: FONTE.into(),
         id: l.get(0)?,
@@ -50,6 +54,7 @@ fn linha(l: &Row) -> rusqlite::Result<ItemArquivo> {
         altura: l.get(9)?,
         estilo: l.get(10)?,
         estado: match (tipo, l.get::<_, bool>(11)?, l.get::<_, Option<bool>>(12)?) {
+            (TipoItem::Pasta, _, Some(true)) => EstadoLocal::Fixado,
             (TipoItem::Pasta, ..) => EstadoLocal::Local,
             (_, true, _) => EstadoLocal::EsperandoEnvio,
             (_, _, Some(true)) => EstadoLocal::Fixado,
@@ -76,6 +81,26 @@ pub fn item(c: &Connection, id: &str) -> Res<ItemArquivo> {
     let mut i = c.prepare_cached(&q)?.query_row([id], linha)?;
     completa(c, &mut i)?;
     Ok(i)
+}
+
+/// O que a pessoa escolheu deixar sempre aqui. Nas pastas, o tamanho é o de tudo dentro.
+pub fn fixados(c: &Connection) -> Res<Vec<ItemArquivo>> {
+    let q = format!("SELECT {COLUNAS} {DE} WHERE n.id IN (SELECT no FROM fixados) AND n.apagado=0 ORDER BY n.pasta DESC,n.chave");
+    let mut v = c.prepare_cached(&q)?.query_map([], linha)?.collect::<Result<Vec<_>, _>>()?;
+    for i in &mut v {
+        // Vale a escolha, mesmo que o arquivo ainda esteja descendo.
+        i.estado = EstadoLocal::Fixado;
+        completa(c, i)?;
+        if i.tipo == TipoItem::Pasta {
+            i.tamanho = c
+                .prepare_cached(
+                    "WITH RECURSIVE d(id) AS (SELECT ?1 UNION SELECT n.id FROM nos n JOIN d ON n.pai=d.id WHERE n.apagado=0 AND n.anexo=0 AND n.pasta=1)
+                     SELECT coalesce(sum(n.tamanho),0) FROM nos n JOIN d ON n.pai=d.id WHERE n.apagado=0 AND n.anexo=0 AND n.pasta=0",
+                )?
+                .query_row([&i.id], |l| l.get(0))?;
+        }
+    }
+    Ok(v)
 }
 
 pub fn lista(c: &Connection, pasta: &str, o: Ordem, inicio: i32, limite: i32, tipos: &[TipoItem]) -> Res<PaginaArquivos> {

@@ -76,8 +76,39 @@ CREATE TABLE IF NOT EXISTS conflitos(
 CREATE TABLE IF NOT EXISTS fontes(
   id TEXT PRIMARY KEY, nome TEXT NOT NULL, caminho TEXT NOT NULL, so_leitura INTEGER NOT NULL,
   criado_em INTEGER NOT NULL) WITHOUT ROWID;
-PRAGMA user_version=1;
+
+CREATE TABLE IF NOT EXISTS lixeira(
+  id TEXT PRIMARY KEY, tipo INTEGER NOT NULL, nome TEXT NOT NULL, item INTEGER NOT NULL,
+  tamanho INTEGER NOT NULL, apagado_em INTEGER NOT NULL, soma_em INTEGER NOT NULL,
+  onde TEXT NOT NULL, hash TEXT) WITHOUT ROWID;
+-- O servidor não conta a cor da pasta na lixeira: fica a que se via aqui.
+CREATE TABLE IF NOT EXISTS estilos_apagados(id TEXT PRIMARY KEY, estilo TEXT NOT NULL) WITHOUT ROWID;
 ";
+
+/// O que veio depois da primeira versão do banco. Repetir não faz mal.
+const COLUNAS_NOVAS: [(&str, &str, &str); 6] = [
+    ("conflitos", "minha_em", "INTEGER"),
+    ("conflitos", "deles_em", "INTEGER"),
+    ("conflitos", "aparelho", "TEXT"),
+    ("conflitos", "aparelho_id", "TEXT"),
+    // Que versão o servidor tinha quando a edição daqui começou.
+    ("transferencias", "base_versao", "INTEGER"),
+    // Pedida por algo fixado, e não pela pessoa: some se ela soltar.
+    ("transferencias", "automatica", "INTEGER NOT NULL DEFAULT 0"),
+];
+
+fn atualiza(c: &mut Connection) -> Res<()> {
+    let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    t.execute_batch(TABELAS)?;
+    for (tabela, coluna, tipo) in COLUNAS_NOVAS {
+        let ja: bool = t.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)", [tabela, coluna], |l| l.get(0))?;
+        if !ja {
+            t.execute_batch(&format!("ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}"))?;
+        }
+    }
+    t.execute_batch("PRAGMA user_version=2")?;
+    Ok(t.commit()?)
+}
 
 fn ajusta(c: &Connection) -> rusqlite::Result<()> {
     c.busy_timeout(Duration::from_secs(5))?;
@@ -93,7 +124,7 @@ impl Banco {
     pub fn abre(caminho: &Path) -> Res<Self> {
         let mut c = Connection::open(caminho)?;
         ajusta(&c)?;
-        c.execute_batch(TABELAS)?;
+        atualiza(&mut c)?;
         let (tx, rx) = mpsc::channel::<Trabalho>();
         let thread = std::thread::Builder::new().name("banco".into()).spawn(move || {
             while let Ok(f) = rx.recv() {
@@ -188,4 +219,36 @@ pub fn grava_meta(c: &Connection, chave: &str, valor: Option<&str>) -> Res<()> {
         None => c.prepare_cached("DELETE FROM meta WHERE chave=?1")?.execute([chave])?,
     };
     Ok(())
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn banco_antigo_ganha_o_que_falta() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("dados.db");
+        Connection::open(&p)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE conflitos(id TEXT PRIMARY KEY, colecao TEXT NOT NULL, alvo TEXT NOT NULL, nome TEXT NOT NULL,
+                   minha TEXT NOT NULL, deles TEXT NOT NULL, ficou TEXT NOT NULL, copia TEXT, em INTEGER NOT NULL) WITHOUT ROWID;
+                 CREATE TABLE transferencias(id TEXT PRIMARY KEY, sentido TEXT NOT NULL, no TEXT NOT NULL, nome TEXT NOT NULL,
+                   caminho TEXT NOT NULL, original_mudado INTEGER, tamanho INTEGER NOT NULL, feito INTEGER NOT NULL DEFAULT 0,
+                   hash TEXT, url TEXT, base_hash TEXT, destino TEXT, estado TEXT NOT NULL DEFAULT 'fila',
+                   tentativas INTEGER NOT NULL DEFAULT 0, erro TEXT, criado_em INTEGER NOT NULL) WITHOUT ROWID;
+                 INSERT INTO conflitos VALUES('a','notas','n','Lista','{}','{}','deles',NULL,1);
+                 PRAGMA user_version=1;",
+            )
+            .unwrap();
+        for _ in 0..2 {
+            drop(Banco::abre(&p).unwrap());
+        }
+        let c = Connection::open(&p).unwrap();
+        let r: (String, Option<i64>, Option<String>) = c.query_row("SELECT nome,minha_em,aparelho FROM conflitos", [], |l| Ok((l.get(0)?, l.get(1)?, l.get(2)?))).unwrap();
+        assert_eq!(r, ("Lista".into(), None, None));
+        c.prepare("SELECT base_versao FROM transferencias").unwrap();
+        c.prepare("SELECT hash FROM lixeira").unwrap();
+    }
 }

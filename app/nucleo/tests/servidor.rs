@@ -1,5 +1,6 @@
 //! Ponta a ponta com o servidor de verdade (veja `sobe_servidor.sh`). Entre o
 //! núcleo e ele fica um cabo que os testes cortam. Sem SERVIDOR_TESTE, nada roda.
+//! Com Docker, use `sobe_servidor_docker.sh`.
 
 use nucleo::api::tipos::*;
 use nucleo::Nucleo;
@@ -41,6 +42,11 @@ impl Cabo {
             }
         });
         (c, url)
+    }
+    /// Corta e espera cair o que estava aberto.
+    async fn corta(&self) {
+        self.cortado.store(true, SeqCst);
+        tokio::time::sleep(Duration::from_millis(200)).await;
     }
     async fn liga(self: Arc<Self>, mut a: TcpStream, mut b: TcpStream) {
         let (mut x, mut y) = (vec![0; 65536], vec![0; 65536]);
@@ -304,6 +310,15 @@ async fn envio_com_cortes() {
     b.fecha().await;
 }
 
+/// Morre junto com o teste, mesmo que ele falhe antes da hora.
+struct Filho(std::process::Child);
+impl Drop for Filho {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// O processo filho de `queda_no_meio_do_envio`: envia e espera ser morto.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn filho_que_morre() {
@@ -331,15 +346,15 @@ async fn queda_no_meio_do_envio() {
     let h = arquivo(&d.path().join("grande.bin"), 300);
     let (nome, nota) = (format!("{}.bin", novo()), novo());
     cabo.subiu.store(0, SeqCst);
-    let mut filho = std::process::Command::new(std::env::current_exe().unwrap())
+    let mut filho = Filho(std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "filho_que_morre"])
         .envs([("FILHO", pasta.to_str().unwrap()), ("NOME", &nome), ("NOTA", &nota)])
         .stdout(std::process::Stdio::null())
         .spawn()
-        .unwrap();
+        .unwrap());
     ate("passar do meio", 30, || async { (cabo.subiu.load(SeqCst) > 100 << 20).then_some(()) }).await;
-    filho.kill().unwrap();
-    filho.wait().unwrap();
+    filho.0.kill().unwrap();
+    filho.0.wait().unwrap();
     let ate_a_queda = cabo.subiu.load(SeqCst) >> 20;
     let a = Nucleo::abre(&pasta).await.unwrap();
     let i = lista(&a, "").await.into_iter().find(|i| i.nome == nome).expect("o arquivo continua na lista");
@@ -412,6 +427,10 @@ async fn conflitos_guardam_as_duas_versoes() {
         assert_eq!((v["titulo"].as_str(), v["doc"][0]["texto"].as_str(), v["blocos"][0]["texto"].as_str()), (Some("Lista (outra versão)"), Some("de B"), Some("de B")));
     }
     let ca = c.iter().find(|c| c.colecao == "arquivos").unwrap();
+    for x in [cn, ca] {
+        assert_eq!(x.aparelho.as_deref(), Some("A"), "{x:?}");
+        assert!(x.minha_em.is_some() && x.do_servidor_em.is_some(), "{x:?}");
+    }
     let outro = ca.copia.clone().unwrap();
     for (id, texto) in [(&arq.id, "conteúdo de A"), (&outro, "conteúdo de B!")] {
         for n in [&a, &b] {
@@ -517,4 +536,407 @@ async fn arquivo_enorme_com_pouca_memoria() {
     a.para_lixeira(SRV.into(), vec![i.id]).await.unwrap();
     em_dia(&a).await;
     a.fecha().await;
+}
+
+async fn lixo(n: &Nucleo) -> ConteudoLixeira {
+    n.lixeira().await.unwrap()
+}
+fn alvo_de(i: &ItemLixeira) -> AlvoLixeira {
+    AlvoLixeira { id: i.id.clone(), tipo: i.tipo }
+}
+async fn tudo_em_dia(v: &[&Nucleo]) {
+    for n in v {
+        em_dia(n).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lixeira_do_servidor() {
+    let Some(s) = alvo() else { return };
+    let _v = VEZ.lock().await;
+    let d = tempfile::tempdir().unwrap();
+    let (cabo, url) = Cabo::novo(&s).await;
+    let a = aparelho(&url, &d.path().join("a"), "A").await;
+    let b = aparelho(&s, &d.path().join("b"), "B").await;
+    a.esvazia_lixeira().await.unwrap();
+    let marca = novo();
+    let avisos = Arc::new(AtomicI64::new(0));
+    let conta = avisos.clone();
+    b.escuta(move |x| {
+        if matches!(x, nucleo::nucleo::Aviso::Lixeira) {
+            conta.fetch_add(1, SeqCst);
+        }
+    });
+
+    let pasta = a.cria_pasta(SRV.into(), "".into(), format!("Pasta {marca}"), Some(r##"{"cor":"#ff0000"}"##.into())).await.unwrap().id;
+    let sub = a.cria_pasta(SRV.into(), pasta.clone(), "Sub".into(), None).await.unwrap().id;
+    let foto = d.path().join("foto.jpg");
+    image::RgbImage::from_fn(800, 600, |x, y| image::Rgb([(x / 4) as u8, (y / 3) as u8, 90])).save(&foto).unwrap();
+    let dentro = a.envia(foto.to_string_lossy().into(), sub.clone(), None).await.unwrap().id;
+    let solta = a.envia(foto.to_string_lossy().into(), pasta.clone(), Some("solta.jpg".into())).await.unwrap().id;
+    let (caderno, divisoria, nota, tabela, linha) = (novo(), novo(), novo(), novo(), novo());
+    grava(&a, "pastas", &caderno, json!({ "nome": "Caderno", "forma": "caderno" })).await;
+    grava(&a, "pastas", &divisoria, json!({ "nome": "Divisória", "pai": caderno })).await;
+    grava(&a, "tabelas", &tabela, json!({ "nome": "Tarefas", "cols": [] })).await;
+    grava(&a, "notas", &nota, json!({ "titulo": "Receita", "blocos": [{ "id": "1", "tipo": "texto", "texto": "Farinha" }] })).await;
+    grava(&a, "notas", &linha, json!({ "titulo": "Primeira", "base": tabela, "blocos": [{ "id": "1", "tipo": "texto", "texto": "Texto da linha" }] })).await;
+    em_dia(&a).await;
+    ate("prévia pronta", 30, || async {
+        em_dia(&a).await;
+        a.miniatura(1, SRV.into(), solta.clone(), 256, 0).await.unwrap()
+    })
+    .await;
+    tudo_em_dia(&[&b]).await;
+
+    // Sem rede: o que saiu daqui já aparece, mesmo sem o servidor saber.
+    cabo.corta().await;
+    a.para_lixeira(SRV.into(), vec![solta.clone()]).await.unwrap();
+    let l = lixo(&a).await;
+    assert_eq!((l.da_rede, l.itens.len(), l.itens[0].nome.as_str(), l.itens[0].onde.clone()), (false, 1, "solta.jpg", format!("Pasta {marca}")));
+    cabo.cortado.store(false, SeqCst);
+    em_dia(&a).await;
+    a.para_lixeira(SRV.into(), vec![pasta.clone()]).await.unwrap();
+    for (c, id) in [("notas", &nota), ("notas", &linha), ("tabelas", &tabela), ("pastas", &divisoria), ("pastas", &caderno)] {
+        a.apaga_documento(c.into(), id.clone()).await.unwrap();
+    }
+    tudo_em_dia(&[&a, &b]).await;
+    assert!(avisos.load(SeqCst) > 0);
+    let l = lixo(&b).await;
+    let acha = |n: &str| l.itens.iter().find(|i| i.nome == n).unwrap_or_else(|| panic!("falta {n}: {l:?}"));
+    assert!(l.da_rede && l.dias == 30);
+    assert_eq!(l.itens.len(), 7);
+    assert_eq!((acha("Receita").tipo, acha("Caderno").tipo, acha("Tarefas").tipo), (TipoLixo::Nota, TipoLixo::Caderno, TipoLixo::Tabela));
+    let i = acha("solta.jpg");
+    assert_eq!((i.tipo, i.item, i.onde.clone(), i.hash.is_some()), (TipoLixo::Arquivo, TipoItem::Imagem, format!("Pasta {marca}"), true));
+    assert_eq!(i.soma_em - i.apagado_em, 30 * 24 * 3600 * 1000);
+    assert_eq!(acha(&format!("Pasta {marca}")).item, TipoItem::Pasta);
+    assert!(acha(&format!("Pasta {marca}")).estilo.as_ref().unwrap().contains("#ff0000"));
+    assert_eq!(l.bytes, i.tamanho);
+    assert!(b.miniatura(2, SRV.into(), solta.clone(), 256, 0).await.unwrap().is_some(), "miniatura do que está na lixeira");
+
+    // Tudo de volta, pedido fora de ordem.
+    let mut itens: Vec<_> = l.itens.iter().map(alvo_de).collect();
+    itens.reverse();
+    let r = b.restaura_lixo(itens).await.unwrap();
+    assert_eq!((r.feitos.len(), r.falhas.len()), (7, 0), "{r:?}");
+    // Desfazer: o que acabou de voltar já aceita ir de novo.
+    let volta = b.item(SRV.into(), pasta.clone()).await.unwrap();
+    b.para_lixeira(SRV.into(), vec![volta.id.clone()]).await.unwrap();
+    assert_eq!(b.restaura_lixo(vec![AlvoLixeira { id: volta.id, tipo: TipoLixo::Arquivo }]).await.unwrap().feitos.len(), 1);
+    tudo_em_dia(&[&b, &a]).await;
+    for n in [&a, &b] {
+        assert_eq!(n.item(SRV.into(), solta.clone()).await.unwrap().pai, pasta);
+        assert_eq!(n.item(SRV.into(), dentro.clone()).await.unwrap().pai, sub);
+        assert_eq!(corpo(n, "pastas", &caderno).await.unwrap()["nome"], "Caderno");
+        assert_eq!(corpo(n, "pastas", &divisoria).await.unwrap()["pai"], caderno.as_str());
+        assert_eq!(corpo(n, "tabelas", &tabela).await.unwrap()["nome"], "Tarefas");
+        assert_eq!(corpo(n, "notas", &nota).await.unwrap()["blocos"][0]["texto"], "Farinha");
+        let v = corpo(n, "notas", &linha).await.unwrap();
+        assert_eq!((v["base"].as_str(), v["blocos"][0]["texto"].as_str()), (Some(tabela.as_str()), Some("Texto da linha")));
+        assert!(lixo(n).await.itens.is_empty());
+        assert_eq!(n.estado().recusadas + n.estado().conflitos, 0);
+    }
+
+    // Excluir de vez não espera a fila; o que já não está lá não volta.
+    a.para_lixeira(SRV.into(), vec![solta.clone()]).await.unwrap();
+    let i = lixo(&a).await.itens.iter().find(|i| i.id == solta).map(alvo_de).unwrap();
+    assert_eq!(a.exclui_lixo(vec![i.clone()]).await.unwrap().feitos, [solta.clone()]);
+    let r = a.restaura_lixo(vec![i]).await.unwrap();
+    assert_eq!((r.feitos.len(), r.falhas[0].id.as_str(), r.falhas[0].erro.codigo), (0, solta.as_str(), CodigoErro::NaoEncontrado));
+    a.para_lixeira(SRV.into(), vec![pasta.clone()]).await.unwrap();
+    a.esvazia_lixeira().await.unwrap();
+    assert!(lixo(&a).await.itens.is_empty());
+    tudo_em_dia(&[&a, &b]).await;
+    assert!(b.item(SRV.into(), dentro.clone()).await.is_err());
+    // Sem rede, restaurar diz que é a rede.
+    a.apaga_documento("notas".into(), nota.clone()).await.unwrap();
+    em_dia(&a).await;
+    lixo(&a).await;
+    cabo.corta().await;
+    let l = lixo(&a).await;
+    assert_eq!((l.da_rede, l.itens.len()), (false, 1));
+    assert_eq!(a.restaura_lixo(l.itens.iter().map(alvo_de).collect()).await.unwrap_err().codigo, CodigoErro::SemConexao);
+    a.fecha().await;
+    b.fecha().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn aparelhos_da_conta() {
+    let Some(s) = alvo() else { return };
+    let _v = VEZ.lock().await;
+    let d = tempfile::tempdir().unwrap();
+    assert_eq!(Nucleo::abre(&d.path().join("x")).await.unwrap().situacao(format!("{s}/")).await.unwrap().versao, "0.7.0");
+    let a = aparelho(&s, &d.path().join("a"), "Este").await;
+    let b = aparelho(&s, &d.path().join("b"), "Outro").await;
+    let l = a.aparelhos().await.unwrap();
+    assert_eq!((l[0].nome.as_str(), l[0].este, l[0].versao.as_str(), l[0].tipo), ("Este", true, nucleo::cliente::VERSAO_APP, TipoAparelho::Computador));
+    assert!(l[1..].iter().all(|x| !x.este) && l[1..].windows(2).all(|p| p[0].visto_em >= p[1].visto_em));
+    let outro = l.iter().find(|x| x.nome == "Outro").unwrap().id.clone();
+    assert_eq!(a.renomeia_aparelho(outro.clone(), " Notebook ".into()).await.unwrap().nome, "Notebook");
+    assert_eq!(a.renomeia_aparelho(l[0].id.clone(), "Sala".into()).await.unwrap().nome, "Sala");
+    assert_eq!(a.sessao().unwrap().aparelho, "Sala");
+    assert_eq!(a.renomeia_aparelho(outro.clone(), "  ".into()).await.unwrap_err().codigo, CodigoErro::NomeInvalido);
+    b.aparelhos().await.unwrap();
+    assert_eq!(b.sessao().unwrap().aparelho, "Notebook");
+    a.desconecta_aparelho(outro.clone()).await.unwrap();
+    a.desconecta_aparelho(outro.clone()).await.unwrap();
+    assert!(a.aparelhos().await.unwrap().iter().all(|x| x.id != outro));
+    b.tenta().await.unwrap();
+    ate("B sair da conta", 15, || async { b.sessao().is_none().then_some(()) }).await;
+    a.desconecta_aparelho(l[0].id.clone()).await.unwrap();
+    assert!(a.sessao().is_none());
+    a.fecha().await;
+    b.fecha().await;
+}
+
+/// Precisa da versão de mentira que `sobe_servidor_docker.sh` põe em `releases/`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn versao_nova_do_app() {
+    let Some(s) = alvo() else { return };
+    let _v = VEZ.lock().await;
+    let d = tempfile::tempdir().unwrap();
+    let (cabo, url) = Cabo::novo(&s).await;
+    let a = aparelho(&url, &d.path().join("a"), "A").await;
+    let http = reqwest::Client::new();
+    let r: Value = http
+        .post(format!("{s}/api/v1/auth/login"))
+        .json(&json!({ "username": "dono", "password": "uma senha de teste 1", "device_name": "Publica", "platform": "windows" }))
+        .send().await.unwrap().json().await.unwrap();
+    let publica = |versao: &'static str, sha: String| {
+        let p = http.post(format!("{s}/api/v1/app/releases")).bearer_auth(r["access_token"].as_str().unwrap()).json(&json!({
+            "platform": "windows", "version": versao, "build_number": 99, "op_schema_version": 2, "min_compatible_version": "0.1.0",
+            "changelog": "- Lixeira nova.\n- Abre mais rápido.", "file_rel_path": "teste.exe", "sha256": sha }));
+        async move {
+            let r = p.send().await.unwrap();
+            assert!(r.status().is_success(), "{}", r.text().await.unwrap());
+        }
+    };
+    let bytes = vec![b'x'; 60_000_000];
+    let certo: String = ring::digest::digest(&ring::digest::SHA256, &bytes).as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    let andou = Arc::new(std::sync::Mutex::new(vec![]));
+    let g = andou.clone();
+    a.escuta(move |x| {
+        if let nucleo::nucleo::Aviso::Versao { parte, .. } = x {
+            g.lock().unwrap().push(parte);
+        }
+    });
+
+    publica("9.9.9", "0".repeat(64)).await;
+    let v = a.procura_versao().await.unwrap().unwrap();
+    assert_eq!((v.versao.as_str(), v.bytes, v.obrigatoria, v.novidades.clone()), ("9.9.9", 60_000_000, false, vec!["Lixeira nova.".to_string(), "Abre mais rápido.".into()]));
+    assert_eq!(a.baixa_versao(v.id.clone()).await.unwrap_err().codigo, CodigoErro::Recusado);
+    assert_eq!(a.instalador(v.id.clone()).await.unwrap(), None);
+    assert!(!andou.lock().unwrap().contains(&1.));
+    assert_eq!(std::fs::read_dir(d.path().join("a/atualizacoes")).unwrap().count(), 0, "o que não confere não fica no disco");
+
+    publica("9.9.9", certo).await;
+    let v = a.procura_versao().await.unwrap().unwrap();
+    andou.lock().unwrap().clear();
+    let (n, id) = (a.clone(), v.id.clone());
+    let baixa = tokio::spawn(async move { n.baixa_versao(id).await });
+    ate("começar a descer", 20, || async { (!andou.lock().unwrap().is_empty()).then_some(()) }).await;
+    a.para_versao();
+    assert_eq!(baixa.await.unwrap().unwrap_err().codigo, CodigoErro::Cancelado);
+    let parte = std::fs::read_dir(d.path().join("a/atualizacoes")).unwrap().next().unwrap().unwrap();
+    let tinha = parte.metadata().unwrap().len();
+    assert!(parte.file_name().to_string_lossy().ends_with(".parte") && tinha > 0 && tinha < 60_000_000);
+    assert_eq!(a.instalador(v.id.clone()).await.unwrap(), None);
+    // A rede cai no meio e volta: continua de onde estava.
+    let (n, id) = (a.clone(), v.id.clone());
+    andou.lock().unwrap().clear();
+    let baixa = tokio::spawn(async move { n.baixa_versao(id).await });
+    ate("voltar a descer", 20, || async { (!andou.lock().unwrap().is_empty()).then_some(()) }).await;
+    cabo.cortado.store(true, SeqCst);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    cabo.cortado.store(false, SeqCst);
+    baixa.await.unwrap().unwrap();
+    let v_ = andou.lock().unwrap().clone();
+    assert!(v_[0] >= tinha as f64 / 60e6 && v_.windows(2).all(|p| p[0] <= p[1]) && v_.last() == Some(&1.), "{v_:?}");
+    let p = a.instalador(v.id.clone()).await.unwrap().unwrap();
+    assert!(p.ends_with("MeuDrive-9.9.9.exe") && std::fs::read(&p).unwrap() == bytes);
+    // Quem mexer no arquivo depois de conferido não é entregue.
+    std::fs::write(&p, "outro").unwrap();
+    assert_eq!(a.instalador(v.id.clone()).await.unwrap(), None);
+    a.fecha().await;
+    let n = Nucleo::abre_versao(&d.path().join("a"), "10.0.0").await.unwrap();
+    assert_eq!(n.procura_versao().await.unwrap(), None);
+    assert_eq!(std::fs::read_dir(d.path().join("a/atualizacoes")).unwrap().count(), 0);
+    n.fecha().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pendentes_dizem_o_que_sao() {
+    let Some(s) = alvo() else { return };
+    let _v = VEZ.lock().await;
+    let d = tempfile::tempdir().unwrap();
+    let a = aparelho(&s, &d.path().join("a"), "A").await;
+    let casa = a.cria_pasta(SRV.into(), "".into(), format!("Casa {}", novo()), None).await.unwrap();
+    let x = a.cria_pasta(SRV.into(), casa.id.clone(), "Contas".into(), None).await.unwrap().id;
+    let y = a.cria_pasta(SRV.into(), casa.id.clone(), "Fotos".into(), None).await.unwrap().id;
+    let z = a.cria_pasta(SRV.into(), casa.id.clone(), "Velha".into(), None).await.unwrap().id;
+    let (caderno, velha) = (novo(), novo());
+    grava(&a, "pastas", &caderno, json!({ "nome": "Receitas" })).await;
+    grava(&a, "notas", &velha, json!({ "titulo": "Bolo", "pasta": caderno, "blocos": [] })).await;
+    em_dia(&a).await;
+    a.liga_rede(false);
+    ate("sem rede", 10, || async { (a.estado().conexao == Conexao::Desconectado).then_some(()) }).await;
+    a.renomeia(SRV.into(), x.clone(), "Contas 2026".into()).await.unwrap();
+    a.move_itens(SRV.into(), vec![y.clone()], x.clone()).await.unwrap();
+    a.para_lixeira(SRV.into(), vec![z.clone()]).await.unwrap();
+    a.cria_pasta(SRV.into(), "".into(), format!("Nova {}", novo()), None).await.unwrap();
+    a.copia_itens(SRV.into(), vec![y.clone()], casa.id.clone()).await.unwrap();
+    let f = d.path().join("Contrato.pdf");
+    std::fs::write(&f, "x").unwrap();
+    a.envia(f.to_string_lossy().into(), casa.id.clone(), None).await.unwrap();
+    grava(&a, "notas", &velha, json!({ "titulo": "Bolo de fubá", "pasta": caderno, "blocos": [] })).await;
+    grava(&a, "notas", &novo(), json!({ "titulo": "Lembrete", "blocos": [] })).await;
+    let v: Vec<_> = a.pendentes().await.unwrap().into_iter().map(|p| (p.acao, p.nome, p.onde)).collect();
+    use AcaoPendente::*;
+    let casa_ = casa.nome.as_str();
+    for (acao, nome, onde) in [(Renomeia, "Contas 2026", casa_), (Move, "Fotos", "Contas 2026"), (Apaga, "Velha", "Lixeira"), (Copia, "Fotos", casa_), (Envia, "Contrato.pdf", casa_), (Grava, "Bolo de fubá", "Receitas"), (Cria, "Lembrete", "")] {
+        assert!(v.iter().any(|p| (p.0, p.1.as_str(), p.2.as_str()) == (acao, nome, onde)), "falta {acao:?} {nome} em {onde}: {v:?}");
+    }
+    assert!(v.iter().any(|p| p.0 == Cria && p.1.starts_with("Nova ") && p.2.is_empty()));
+    // O que foi recusado vai de novo, com outro id que o servidor entenda.
+    a.banco.escreve(|t| Ok(t.execute("UPDATE fila SET estado='recusada',erro='não' WHERE tipo='gravar'", [])?)).await.unwrap();
+    a.liga_rede(true);
+    em_dia(&a).await;
+    assert_eq!((a.estado().recusadas, a.pendentes().await.unwrap().len()), (0, 0));
+    a.para_lixeira(SRV.into(), vec![casa.id]).await.unwrap();
+    em_dia(&a).await;
+    a.fecha().await;
+}
+
+/// A versão do servidor chega antes de o app notar que outro programa salvou o arquivo.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn edicao_de_ultima_hora_nao_se_perde() {
+    let Some(s) = alvo() else { return };
+    let _v = VEZ.lock().await;
+    let d = tempfile::tempdir().unwrap();
+    let a = aparelho(&s, &d.path().join("a"), "Sala").await;
+    let b = aparelho(&s, &d.path().join("b"), "Quarto").await;
+    let f = d.path().join("tese.txt");
+    std::fs::write(&f, "base").unwrap();
+    let mut ids = vec![];
+    for _ in 0..2 {
+        ids.push(a.envia(f.to_string_lossy().into(), "".into(), Some(format!("{}.txt", novo()))).await.unwrap().id);
+    }
+    tudo_em_dia(&[&a, &b]).await;
+    let mut pb = vec![];
+    for id in &ids {
+        pb.push(b.abre_arquivo(SRV.into(), id.clone(), true).await.unwrap());
+    }
+    b.liga_rede(false);
+    ate("B sem rede", 10, || async { (b.estado().conexao == Conexao::Desconectado).then_some(()) }).await;
+    // Um muda lá, o outro é apagado lá.
+    std::fs::write(a.abre_arquivo(SRV.into(), ids[0].clone(), true).await.unwrap(), "conteúdo da Sala").unwrap();
+    tokio::time::sleep(Duration::from_millis(1700)).await;
+    a.tenta().await.unwrap();
+    ate("a Sala achar a edição", 10, || async { a.item(SRV.into(), ids[0].clone()).await.ok().filter(|i| i.tamanho == 17) }).await;
+    a.para_lixeira(SRV.into(), vec![ids[1].clone()]).await.unwrap();
+    em_dia(&a).await;
+    // Espera o servidor dizer o hash novo: é ele que faz soltar a cópia velha.
+    ate("o servidor processar", 30, || async {
+        em_dia(&a).await;
+        a.banco.le({ let id = ids[0].clone(); move |c| Ok(c.query_row("SELECT json_extract(remoto,'$.processing_state')='ready' AND json_extract(remoto,'$.blake3_hash')=hash FROM nos WHERE id=?1", [id], |l| l.get::<_, Option<bool>>(0))?) }).await.unwrap().filter(|x| *x)
+    })
+    .await;
+    for p in &pb {
+        std::fs::write(p, "de última hora").unwrap();
+    }
+    b.liga_rede(true);
+    let c = ate("o conflito em B", 30, || async { b.conflitos().await.unwrap().pop() }).await;
+    assert_eq!((c.alvo.as_str(), c.aparelho.as_deref(), c.minha_em.is_some() && c.do_servidor_em.is_some()), (ids[0].as_str(), Some("Sala"), true));
+    em_dia(&b).await;
+    em_dia(&a).await;
+    for n in [&a, &b] {
+        for (id, texto) in [(&ids[0], "conteúdo da Sala"), (c.copia.as_ref().unwrap(), "de última hora"), (&ids[1], "de última hora")] {
+            let p = n.abre_arquivo(SRV.into(), id.clone(), true).await.unwrap();
+            assert_eq!(std::fs::read_to_string(p).unwrap(), texto);
+        }
+    }
+    a.para_lixeira(SRV.into(), vec![ids[0].clone(), ids[1].clone(), c.copia.unwrap()]).await.unwrap();
+    em_dia(&a).await;
+    a.fecha().await;
+    b.fecha().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pasta_sempre_aqui() {
+    let Some(s) = alvo() else { return };
+    let _v = VEZ.lock().await;
+    let d = tempfile::tempdir().unwrap();
+    let a = aparelho(&s, &d.path().join("a"), "A").await;
+    let b = aparelho(&s, &d.path().join("b"), "B").await;
+    let f = d.path().join("f.bin");
+    let envia = async |nome: String, pai: &str, bytes: usize| {
+        std::fs::write(&f, vec![7u8; bytes]).unwrap();
+        a.envia(f.to_string_lossy().into(), pai.into(), Some(nome)).await.unwrap().id
+    };
+    let pasta = a.cria_pasta(SRV.into(), "".into(), format!("Viagem {}", novo()), None).await.unwrap().id;
+    let sub = a.cria_pasta(SRV.into(), pasta.clone(), "Dia 1".into(), None).await.unwrap().id;
+    let mut dentro = vec![];
+    // Mais do que cabe de uma vez na lista de transferências.
+    for i in 0..45 {
+        dentro.push(envia(format!("{i}.bin"), &sub, 10).await);
+    }
+    let direto = envia("direto.bin".into(), &pasta, 1000).await;
+    let fora = envia(format!("{}.bin", novo()), "", 500).await;
+    let estado = async |id: &str| b.item(SRV.into(), id.into()).await.unwrap().estado;
+    tudo_em_dia(&[&a, &b]).await;
+
+    b.fixa(pasta.clone(), true).await.unwrap();
+    ate("tudo dentro descer", 60, || async {
+        for id in dentro.iter().chain([&direto]) {
+            if estado(id).await != EstadoLocal::Fixado {
+                return None;
+            }
+        }
+        Some(())
+    })
+    .await;
+    let v = b.fixados().await.unwrap();
+    assert_eq!((v.len(), v[0].id.as_str(), v[0].tamanho, v[0].estado), (1, pasta.as_str(), 1450, EstadoLocal::Fixado));
+    // O que chega depois também desce, e o que é de fora continua fora.
+    let depois = envia(format!("{}.bin", novo()), &sub, 50).await;
+    em_dia(&a).await;
+    ate("o que chegou depois", 30, || async {
+        b.tenta().await.unwrap();
+        (b.item(SRV.into(), depois.clone()).await.ok()?.estado == EstadoLocal::Fixado).then_some(())
+    })
+    .await;
+    b.abre_arquivo(SRV.into(), fora.clone(), true).await.unwrap();
+    let u = b.uso_cache().await.unwrap();
+    assert_eq!((u.fixados, u.arquivos - u.fixados), (1500, 500));
+
+    // Limpar e aperto de espaço só soltam o que não está fixado.
+    b.define_limite(Some(1), None).await.unwrap();
+    b.limpa_cache().await.unwrap();
+    assert_eq!((estado(&fora).await, estado(&direto).await, b.uso_cache().await.unwrap().arquivos), (EstadoLocal::SoNaNuvem, EstadoLocal::Fixado, 1500));
+    // Quem sai da pasta deixa de estar fixado; soltar um só, dentro dela, não faz sentido.
+    assert_eq!(b.fixa(direto.clone(), false).await.unwrap_err().codigo, CodigoErro::Recusado);
+    assert!(b.move_itens(SRV.into(), vec![depois.clone()], "".into()).await.unwrap().falhas.is_empty());
+    assert_eq!(b.uso_cache().await.unwrap().fixados, 1450);
+
+    // Soltar a pasta libera, menos o que foi fixado à parte.
+    b.fixa(direto.clone(), true).await.unwrap();
+    assert_eq!(b.fixados().await.unwrap().len(), 2);
+    b.fixa(pasta.clone(), false).await.unwrap();
+    assert_eq!((estado(&direto).await, estado(&dentro[0]).await, estado(&pasta).await), (EstadoLocal::Fixado, EstadoLocal::SoNaNuvem, EstadoLocal::Local));
+    assert_eq!(b.uso_cache().await.unwrap().arquivos, 1000);
+
+    // Soltar no meio para o que ainda vinha.
+    b.liga_rede(false);
+    ate("B sem rede", 10, || async { (b.estado().conexao == Conexao::Desconectado).then_some(()) }).await;
+    b.fixa(pasta.clone(), true).await.unwrap();
+    b.fixa(pasta.clone(), false).await.unwrap();
+    b.liga_rede(true);
+    em_dia(&b).await;
+    assert!(b.transferencias().await.unwrap().iter().all(|t| t.estado == EstadoTransferencia::Pronta));
+    assert_eq!(estado(&dentro[0]).await, EstadoLocal::SoNaNuvem);
+    em_dia(&a).await;
+    a.para_lixeira(SRV.into(), vec![pasta, fora, depois]).await.unwrap();
+    em_dia(&a).await;
+    a.fecha().await;
+    b.fecha().await;
 }

@@ -6,7 +6,7 @@ import 'modelos.dart';
 
 export 'imagem_miniatura.dart';
 export 'modelos.dart';
-export 'nucleo_rust.dart' show abreNucleo;
+export 'nucleo_rust.dart' show abreNucleo, versaoDoApp;
 
 abstract interface class Nucleo {
   Documentos get documentos;
@@ -35,6 +35,10 @@ abstract interface class Documentos {
   Future<List<Documento>> busca(String texto, {List<String>? colecoes, int limite = 50});
 
   Future<Documento> grava(String colecao, String id, Map<String, Object?> corpo);
+
+  /// Notas, cadernos e tabelas que o servidor já tem vão para a [Lixeira], e
+  /// restaurar lá os traz de volta aqui com o mesmo id, avisando em [observa].
+  /// As outras coleções, e o que ainda não subiu, somem de vez.
   Future<void> apaga(String colecao, String id);
 
   /// Tudo ou nada.
@@ -110,7 +114,10 @@ abstract interface class CacheArquivos {
   Future<UsoCache> uso();
   Future<void> defineLimite({int? arquivos, int? miniaturas});
 
-  /// Deixa o arquivo sempre neste aparelho, baixando se preciso.
+  /// Deixa o arquivo sempre neste aparelho, baixando se preciso. Numa pasta,
+  /// vale para tudo dentro dela, inclusive o que chegar depois; soltar a pasta
+  /// não solta o que foi fixado à parte. Soltar só um item de uma pasta fixada
+  /// dá [CodigoErro.recusado].
   Future<void> fixa(String item, bool fixado);
 
   /// Os itens sempre neste aparelho. Nas pastas, `tamanho` é o de tudo dentro.
@@ -140,7 +147,9 @@ abstract interface class Conta {
   Stream<Sessao?> observa();
 
   /// Quem atende neste endereço. Não precisa de conta. Falha com
-  /// [CodigoErro.semConexao] se ninguém responde.
+  /// [CodigoErro.semConexao] se ninguém responde, [CodigoErro.naoSuportado] se
+  /// quem responde não é um servidor destes e [CodigoErro.recusado] se o
+  /// endereço não serve. Num servidor antigo, a versão vem vazia.
   Future<SituacaoServidor> situacao(String servidor);
   Future<Sessao> entra({required String servidor, required String usuario, required String senha, required String aparelho});
 
@@ -154,10 +163,12 @@ abstract interface class Conta {
 /// A lixeira do servidor. Arquivos, notas, cadernos e tabelas numa lista só.
 /// Precisa de conexão: sem ela, [lista] devolve a última que chegou.
 abstract interface class Lixeira {
-  /// Do apagado há menos tempo para o mais antigo.
+  /// Do apagado há menos tempo para o mais antigo. O servidor conta no máximo
+  /// 500 de cada tipo; [esvazia] apaga também o que passar disso.
   Future<ConteudoLixeira> lista();
 
   /// Volta para onde estava. O que não deu certo vem em `falhas`, por id.
+  /// Ao terminar, o que voltou já está neste aparelho e pode ser apagado de novo.
   Future<ResultadoLixeira> restaura(List<ItemLixeira> itens);
 
   /// Não dá para desfazer.

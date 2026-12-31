@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +21,11 @@ ItemArquivo _item(String id, String nome, {TipoItem tipo = TipoItem.imagem, Stri
 );
 
 void main() {
+  test('a versão que o servidor vê é a do pubspec', () {
+    final v = RegExp(r'^version: ([\d.]+)', multiLine: true).firstMatch(File('pubspec.yaml').readAsStringSync());
+    expect(v![1], versaoDoApp);
+  });
+
   test('ids novos são UUID versão 7 e crescem', () async {
     final a = novoId();
     await Future<void>.delayed(const Duration(milliseconds: 3));

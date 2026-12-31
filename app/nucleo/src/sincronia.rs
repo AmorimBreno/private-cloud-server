@@ -7,7 +7,7 @@ use crate::erro::{erro, Erro, Res};
 use crate::nos::{self, FONTE, NO};
 use crate::nucleo::{Aviso, Nucleo};
 use crate::traducao::{self, Campos};
-use crate::{cache, documentos, fila};
+use crate::{cache, documentos, fila, transferencias};
 use reqwest::Method;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -32,11 +32,31 @@ pub(crate) struct Mexeu {
     pub pastas: HashSet<String>,
     faltam: Vec<(String, String)>,
     pub lixo: Vec<PathBuf>,
+    /// Algo entrou ou saiu da lixeira.
+    pub lixeira: bool,
 }
 impl Mexeu {
     fn doc(&mut self, colecao: &str, id: &str) {
         self.docs.entry(colecao.into()).or_default().push(id.into());
     }
+    fn junta(&mut self, mais: Mexeu) {
+        for (c, ids) in mais.docs {
+            self.docs.entry(c).or_default().extend(ids);
+        }
+        self.pastas.extend(mais.pastas);
+        self.faltam.extend(mais.faltam);
+        self.lixo.extend(mais.lixo);
+        self.lixeira |= mais.lixeira;
+    }
+}
+
+/// Quem mudou o lado do servidor, e quando.
+#[derive(Default, Clone)]
+pub(crate) struct Deles {
+    pub em: Option<i64>,
+    pub aparelho: Option<String>,
+    /// Só o id: o nome é procurado depois, na lista de aparelhos.
+    pub aparelho_id: Option<String>,
 }
 
 struct Pronta {
@@ -52,7 +72,7 @@ enum Lote {
 pub fn data(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms).unwrap_or_default().to_rfc3339()
 }
-fn de_data(v: Option<&Value>) -> Option<i64> {
+pub(crate) fn de_data(v: Option<&Value>) -> Option<i64> {
     Some(chrono::DateTime::parse_from_rfc3339(v?.as_str()?).ok()?.timestamp_millis())
 }
 fn campos(s: Option<String>) -> Campos {
@@ -165,13 +185,33 @@ impl Nucleo {
         self.repete().await?;
         loop {
             self.puxa().await?;
-            if !self.empurra().await? {
+            let mais = self.empurra().await?;
+            // Aqui dentro: quem não para de escrever não segura os arquivos.
+            self.roda_transferencias().await?;
+            if !mais {
                 break;
             }
         }
+        self.da_nome_aos_aparelhos().await?;
         self.anota_espaco().await?;
-        self.roda_transferencias().await?;
         Ok(true)
+    }
+
+    /// O evento só diz o id de quem mudou. Quem já saiu da conta fica sem nome.
+    async fn da_nome_aos_aparelhos(&self) -> Res<()> {
+        if !self.banco.le(|c| Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM conflitos WHERE aparelho IS NULL AND aparelho_id IS NOT NULL)", [], |l| l.get(0))?)).await? {
+            return Ok(());
+        }
+        let v = self.cliente.json(Method::GET, "/api/v1/devices", None).await?;
+        self.banco
+            .escreve(move |t| {
+                for a in v.as_array().into_iter().flatten() {
+                    t.execute("UPDATE conflitos SET aparelho=?2 WHERE aparelho_id=?1 AND aparelho IS NULL", params![a["id"].as_str(), a["name"].as_str()])?;
+                }
+                t.execute("UPDATE conflitos SET aparelho_id=NULL", [])?;
+                Ok(())
+            })
+            .await
     }
 
     async fn anota_espaco(&self) -> Res<()> {
@@ -229,18 +269,47 @@ impl Nucleo {
                 NO => format!("/api/v1/nodes/{id}"),
                 "note" => format!("/api/v1/notes/{id}"),
                 "media_entry" => format!("/api/v1/entertainment/{id}"),
+                "note_folder" => "/api/v1/note-folders".into(),
+                "note_database" => format!("/api/v1/databases/{id}"),
                 _ => continue,
             };
             let v = match self.cliente.json(Method::GET, &rota, None).await {
                 Ok(v) => v,
-                Err(e) if e.codigo == CodigoErro::NaoEncontrado => continue,
+                Err(e) if e.codigo == CodigoErro::NaoEncontrado => Value::Null,
                 Err(e) => return Err(e),
             };
-            let mut achados = vec![match entidade.as_str() {
-                "note" => v["note"].clone(),
-                "media_entry" => v["entry"].clone(),
-                _ => v,
-            }];
+            let mut achados: Vec<Value> = match entidade.as_str() {
+                "note" => vec![v["note"].clone()],
+                "media_entry" => vec![v["entry"].clone()],
+                // Restaurar um caderno traz junto as divisórias, sem avisar delas.
+                "note_folder" => {
+                    let mut v: Vec<_> = v.as_array().into_iter().flatten().filter(|f| f["id"] == id.as_str() || f["parent_id"] == id.as_str()).cloned().collect();
+                    v.sort_by_key(|f| f["id"] != id.as_str());
+                    v
+                }
+                // E restaurar uma tabela, as linhas. A lista delas vem sem o texto.
+                "note_database" => {
+                    m.faltam.extend(v["rows"].as_array().into_iter().flatten().filter_map(|l| Some(("note".into(), l["id"].as_str()?.into()))));
+                    vec![v["database"].clone()]
+                }
+                _ => vec![v],
+            };
+            achados.retain(Value::is_object);
+            if achados.first().is_none_or(|a| a["id"] != id.as_str()) {
+                // Também não existe lá.
+                if entidade != NO {
+                    let mais = self
+                        .banco
+                        .escreve(move |t| {
+                            let mut m = Mexeu::default();
+                            doc_sumiu(t, &entidade, &id, &mut m)?;
+                            Ok(m)
+                        })
+                        .await?;
+                    m.junta(mais);
+                }
+                continue;
+            }
             if entidade == NO && achados[0]["kind"] == "folder" {
                 let mut cursor = String::new();
                 loop {
@@ -269,11 +338,7 @@ impl Nucleo {
                     Ok(m)
                 })
                 .await?;
-            for (c, ids) in mais.docs {
-                m.docs.entry(c).or_default().extend(ids);
-            }
-            m.pastas.extend(mais.pastas);
-            m.lixo.extend(mais.lixo);
+            m.junta(mais);
         }
         cache::apaga_do_disco(m.lixo);
         for (colecao, ids) in m.docs {
@@ -281,6 +346,9 @@ impl Nucleo {
             self.avisa(Aviso::Documentos { colecao, ids, de_fora: true });
         }
         self.avisa_pastas(FONTE, m.pastas);
+        if m.lixeira {
+            self.avisa(Aviso::Lixeira);
+        }
         Ok(())
     }
 
@@ -334,10 +402,10 @@ impl Nucleo {
             r => r?,
         };
         let resultados = r["results"].as_array().cloned().unwrap_or_default();
-        let (andou, pastas) = self
+        let (andou, pastas, lixeira) = self
             .banco
             .escreve(move |t| {
-                let (mut andou, mut pastas) = (false, HashSet::new());
+                let (mut andou, mut pastas, mut lixeira) = (false, HashSet::new(), false);
                 for (o, r) in ops.iter().zip(&resultados) {
                     if o.op["op_id"] != r["op_id"] {
                         return erro(CodigoErro::Interno, "O servidor respondeu fora de ordem.");
@@ -346,6 +414,7 @@ impl Nucleo {
                     match r["status"].as_str() {
                         Some("applied" | "duplicate") => {
                             andou = true;
+                            lixeira |= o.op["action"] == "delete" && entidade != "media_entry";
                             fila::tira(t, o.seq)?;
                             if let Some(v) = r["server_version"].as_i64() {
                                 let tabela = if entidade == NO { "UPDATE nos SET remoto_versao=?1 WHERE id=?2" } else { "UPDATE docs SET remoto_versao=?1 WHERE remoto_id=?2" };
@@ -362,10 +431,13 @@ impl Nucleo {
                         }
                     }
                 }
-                Ok((andou, pastas))
+                Ok((andou, pastas, lixeira))
             })
             .await?;
         self.avisa_pastas(FONTE, pastas);
+        if lixeira {
+            self.avisa(Aviso::Lixeira);
+        }
         Ok(andou)
     }
 
@@ -413,9 +485,9 @@ impl Nucleo {
     pub async fn conflitos(&self) -> Res<Vec<Conflito>> {
         self.banco
             .le(|c| {
-                let mut q = c.prepare("SELECT id,colecao,alvo,nome,minha,deles,em,copia FROM conflitos ORDER BY em DESC")?;
+                let mut q = c.prepare("SELECT id,colecao,alvo,nome,minha,deles,em,copia,minha_em,deles_em,aparelho FROM conflitos ORDER BY em DESC")?;
                 let v = q.query_map([], |l| {
-                    Ok(Conflito { id: l.get(0)?, colecao: l.get(1)?, alvo: l.get(2)?, nome: l.get(3)?, minha: l.get(4)?, do_servidor: l.get(5)?, em: l.get(6)?, copia: l.get(7)? })
+                    Ok(Conflito { id: l.get(0)?, colecao: l.get(1)?, alvo: l.get(2)?, nome: l.get(3)?, minha: l.get(4)?, do_servidor: l.get(5)?, em: l.get(6)?, copia: l.get(7)?, minha_em: l.get(8)?, do_servidor_em: l.get(9)?, aparelho: l.get(10)? })
                 })?;
                 Ok(v.collect::<Result<_, _>>()?)
             })
@@ -493,9 +565,9 @@ impl Nucleo {
                      UPDATE nos SET pai='' WHERE pai NOT IN (SELECT id FROM nos);
                      DELETE FROM fila WHERE entidade<>'node' OR entidade_id NOT IN (SELECT id FROM nos);
                      DELETE FROM transferencias WHERE no NOT IN (SELECT id FROM nos);
-                     DELETE FROM conflitos; DELETE FROM fixados; DELETE FROM docs WHERE apagado=1;
+                     DELETE FROM conflitos; DELETE FROM lixeira; DELETE FROM estilos_apagados; DELETE FROM fixados; DELETE FROM docs WHERE apagado=1;
                      UPDATE docs SET remoto=NULL,remoto_versao=NULL,remoto_apagado=0;
-                     DELETE FROM meta WHERE chave IN ('cursor','espaco','espaco_em');",
+                     DELETE FROM meta WHERE chave IN ('cursor','espaco','espaco_em','lixeira_dias','versao_nova');",
                 )?;
                 let docs = t
                     .prepare("SELECT colecao,id,corpo FROM docs WHERE entidade IS NOT NULL ORDER BY entidade='note', n")?
@@ -509,6 +581,7 @@ impl Nucleo {
             .await?;
         cache::apaga_do_disco(lixo);
         self.avisa_pastas(FONTE, [String::new()]);
+        self.avisa(Aviso::Lixeira);
         Ok(())
     }
 }
@@ -683,23 +756,31 @@ pub(crate) fn aplica_evento(t: &Connection, e: &Value, eu: &str, m: &mut Mexeu) 
     let carga = e["payload"].as_object().unwrap_or(&vazio);
     let nosso = !eu.is_empty() && e["device_id"] == eu;
     let quando = de_data(carga.get("updated_at")).or(de_data(e.get("created_at"))).unwrap_or_else(agora);
+    let deles = Deles { em: Some(quando), aparelho: None, aparelho_id: e["device_id"].as_str().filter(|_| !nosso).map(str::to_string) };
+    m.lixeira |= entidade == "user_preferences" || entidade != "media_entry" && (matches!(acao, "delete" | "delete_subtree" | "restore_subtree" | "purge" | "empty") || carga.get("restored") == Some(&json!(true)));
     match (entidade, acao) {
-        (NO, "delete" | "delete_subtree") => no_sumiu(t, id, m),
+        // Excluído de vez também sumiu; quase sempre já tinha saído daqui antes.
+        (NO, "delete" | "delete_subtree" | "purge") => no_sumiu(t, id, m),
         (NO, "restore_subtree") => {
             m.faltam.push((NO.into(), id.into()));
             Ok(())
         }
-        (NO, _) => no_mudou(t, id, carga, nosso, (acao == "upsert").then_some(quando), m),
+        (NO, _) => no_mudou(t, id, carga, nosso, (acao == "upsert").then_some(quando), &deles, m),
         ("media_entry", "reorder") => {
             for (i, x) in carga.get("ordered_ids").and_then(Value::as_array).into_iter().flatten().enumerate() {
                 if let Some(x) = x.as_str() {
-                    doc_mudou(t, entidade, x, json!({ "shelf_order": i }).as_object().unwrap(), nosso, m)?;
+                    doc_mudou(t, entidade, x, json!({ "shelf_order": i }).as_object().unwrap(), nosso, &deles, m)?;
                 }
             }
             Ok(())
         }
-        ("note" | "note_folder" | "note_database" | "media_entry", "delete") => doc_sumiu(t, entidade, id, m),
-        ("note" | "note_folder" | "note_database" | "media_entry", _) => doc_mudou(t, entidade, id, carga, nosso, m),
+        ("note" | "note_folder" | "note_database" | "media_entry", "delete" | "purge") => doc_sumiu(t, entidade, id, m),
+        // Voltou da lixeira: o evento não traz nada além do id.
+        ("note" | "note_folder" | "note_database", _) if carga.get("restored") == Some(&json!(true)) => {
+            m.faltam.push((entidade.into(), id.into()));
+            Ok(())
+        }
+        ("note" | "note_folder" | "note_database" | "media_entry", _) => doc_mudou(t, entidade, id, carga, nosso, &deles, m),
         _ => Ok(()),
     }
 }
@@ -722,6 +803,18 @@ fn doc_por_remoto(t: &Connection, entidade: &str, id: &str) -> Res<Option<Doc>> 
 
 fn doc_sumiu(t: &Connection, entidade: &str, id: &str, m: &mut Mexeu) -> Res<()> {
     let Some(d) = doc_por_remoto(t, entidade, id)? else { return Ok(()) };
+    // O servidor mexe nas notas que estavam dentro (sobem um nível, ou vão junto)
+    // sem contar: pergunta uma a uma.
+    if !d.apagado && matches!(entidade, "note_folder" | "note_database") {
+        let q = if entidade == "note_folder" {
+            "SELECT entidade,remoto_id FROM docs WHERE apagado=0 AND remoto IS NOT NULL AND (json_extract(remoto,'$.folder_id')=?1 OR entidade='note_folder' AND json_extract(remoto,'$.parent_id')=?1)"
+        } else {
+            "SELECT entidade,remoto_id FROM docs WHERE apagado=0 AND remoto IS NOT NULL AND json_extract(remoto,'$.database_id')=?1"
+        };
+        for x in t.prepare_cached(q)?.query_map([id], |l| Ok((l.get(0)?, l.get(1)?)))? {
+            m.faltam.push(x?);
+        }
+    }
     let meu = traducao::para_remoto(t, entidade, &d.corpo)?;
     let mudei = d.remoto.as_ref().is_none_or(|r| !traducao::diferenca(entidade, r, &meu).is_empty());
     if d.apagado || !mudei {
@@ -738,7 +831,7 @@ fn doc_sumiu(t: &Connection, entidade: &str, id: &str, m: &mut Mexeu) -> Res<()>
     documentos::suja(t, &d.colecao, &d.id, &d.corpo)
 }
 
-fn doc_mudou(t: &Connection, entidade: &str, id: &str, carga: &Campos, nosso: bool, m: &mut Mexeu) -> Res<()> {
+fn doc_mudou(t: &Connection, entidade: &str, id: &str, carga: &Campos, nosso: bool, quem: &Deles, m: &mut Mexeu) -> Res<()> {
     let guarda_sombra = |colecao: &str, local: &str, sombra: &Campos| -> Res<()> {
         t.prepare_cached("UPDATE docs SET remoto=?3,remoto_versao=coalesce(?4,remoto_versao),remoto_apagado=0 WHERE colecao=?1 AND id=?2")?.execute(params![
             colecao,
@@ -801,7 +894,8 @@ fn doc_mudou(t: &Connection, entidade: &str, id: &str, carga: &Campos, nosso: bo
             copia = Some(novo);
         }
         let nome = texto(&d.corpo, "titulo").or(texto(&d.corpo, "nome")).unwrap_or("").to_string();
-        anota_conflito(t, &d.colecao, &d.id, &nome, &d.corpo, &deles, if falta_mandar { "deles" } else { "minha" }, copia.as_deref())?;
+        let em = t.prepare_cached("SELECT mudado_em FROM docs WHERE colecao=?1 AND id=?2")?.query_row([&d.colecao, &d.id], |l| l.get(0))?;
+        anota_conflito(t, &d.colecao, &d.id, &nome, (&d.corpo, em), (&deles, quem), if falta_mandar { "deles" } else { "minha" }, copia.as_deref())?;
     }
     if j.corpo != d.corpo {
         documentos::escreve(t, &d.colecao, &d.id, &j.corpo, None)?;
@@ -811,16 +905,32 @@ fn doc_mudou(t: &Connection, entidade: &str, id: &str, carga: &Campos, nosso: bo
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn anota_conflito(t: &Connection, colecao: &str, alvo: &str, nome: &str, minha: &Campos, deles: &Campos, ficou: &str, copia: Option<&str>) -> Res<()> {
+pub(crate) fn anota_conflito(
+    t: &Connection,
+    colecao: &str,
+    alvo: &str,
+    nome: &str,
+    (minha, minha_em): (&Campos, Option<i64>),
+    (deles, quem): (&Campos, &Deles),
+    ficou: &str,
+    copia: Option<&str>,
+) -> Res<()> {
     t.execute(
-        "INSERT INTO conflitos(id,colecao,alvo,nome,minha,deles,ficou,copia,em) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-        params![Uuid::now_v7().to_string(), colecao, alvo, nome, serde_json::to_string(minha)?, serde_json::to_string(deles)?, ficou, copia, agora()],
+        "INSERT INTO conflitos(id,colecao,alvo,nome,minha,deles,ficou,copia,em,minha_em,deles_em,aparelho,aparelho_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+        params![
+            Uuid::now_v7().to_string(), colecao, alvo, nome, serde_json::to_string(minha)?, serde_json::to_string(deles)?, ficou, copia, agora(),
+            minha_em, quem.em, quem.aparelho, quem.aparelho_id
+        ],
     )?;
     Ok(())
 }
 
 fn no_sumiu(t: &Connection, id: &str, m: &mut Mexeu) -> Res<()> {
     let mut todos = nos::dentro(t, id)?;
+    // Uma edição que ainda não tinha sido notada entra na fila antes de decidir quem fica.
+    for x in &todos {
+        transferencias::acode_editado(t, x)?;
+    }
     // Quem saiu daqui de dentro só neste aparelho também foi apagado lá.
     let mexidos = t.prepare("SELECT DISTINCT entidade_id FROM fila WHERE entidade='node'")?.query_map([], |l| l.get(0))?.collect::<Result<Vec<String>, _>>()?;
     for x in mexidos {
@@ -853,6 +963,7 @@ fn no_sumiu(t: &Connection, id: &str, m: &mut Mexeu) -> Res<()> {
     todos.retain(|x| !fica.contains(x));
     for x in &todos {
         fila::esquece(t, NO, x)?;
+        t.prepare_cached("INSERT OR REPLACE INTO estilos_apagados SELECT id,estilo FROM nos WHERE id=?1 AND estilo IS NOT NULL AND estilo<>'{}'")?.execute([x])?;
         t.prepare_cached("DELETE FROM nos WHERE id=?1")?.execute([x])?;
         m.pastas.insert(x.clone());
     }
@@ -860,7 +971,15 @@ fn no_sumiu(t: &Connection, id: &str, m: &mut Mexeu) -> Res<()> {
     Ok(())
 }
 
-fn no_mudou(t: &Connection, id: &str, carga: &Campos, nosso: bool, quando: Option<i64>, m: &mut Mexeu) -> Res<()> {
+fn no_mudou(t: &Connection, id: &str, carga: &Campos, nosso: bool, quando: Option<i64>, quem: &Deles, m: &mut Mexeu) -> Res<()> {
+    // Se o conteúdo mudou lá, a cópia daqui vai ser solta: antes, salva o que a
+    // pessoa editou nela e ainda não tinha sido notado.
+    if let Some(h) = texto(carga, "blake3_hash") {
+        let velha: bool = t.prepare_cached("SELECT EXISTS(SELECT 1 FROM cache WHERE no=?1 AND hash IS NOT NULL AND hash<>?2)")?.query_row([id, h], |l| l.get(0))?;
+        if velha {
+            transferencias::acode_editado(t, id)?;
+        }
+    }
     let r = t
         .prepare_cached("SELECT nome,pai,estilo,remoto,apagado,conteudo_meu FROM nos WHERE id=?1")?
         .query_row([id], |l| {
@@ -902,7 +1021,8 @@ fn no_mudou(t: &Connection, id: &str, carga: &Campos, nosso: bool, quando: Optio
                 }
             }
             if !minha.is_empty() {
-                anota_conflito(t, "arquivos", id, &nome, &minha, &deles, "minha", None)?;
+                let em = t.prepare_cached("SELECT max(criado_em) FROM fila WHERE entidade='node' AND entidade_id=?1")?.query_row([id], |l| l.get(0))?;
+                anota_conflito(t, "arquivos", id, &nome, (&minha, em), (&deles, quem), "minha", None)?;
             }
             // Aparência não rende conflito: a mudança daqui, se houver, vai por cima.
             if let Some(e) = carga.get("folder_style") {
