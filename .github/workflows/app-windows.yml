@@ -38,7 +38,7 @@ jobs:
         run: flutter build windows --release
       - name: Abrir com os dados de mostra e fotografar
         shell: pwsh
-        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Argumentos '--mostra' -Saida build/prova/mostra -Cliques 'entretenimento,90,199','assistir,90,354','estante,90,222','livro,420,240','calendario,90,205'
+        run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Argumentos '--mostra' -Saida build/prova/mostra -Cliques 'entretenimento,90,199','assistir,90,354','estante,90,261','livro,420,240','calendario,90,205'
       - name: Abrir o app e fotografar
         shell: pwsh
         run: ferramentas/prova_windows.ps1 -Exe build/windows/x64/runner/Release/meu_drive.exe -Saida build/prova/real -Cliques 'entretenimento,90,199','calendario,90,205','arquivos,90,129'
@@ -60,6 +60,16 @@ jobs:
           if (-not $iscc) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           & $iscc "/DVersao=0.1.${{ github.run_number }}" instalador\meu_drive.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Instalar, abrir pelo lugar instalado e desinstalar
+        shell: pwsh
+        run: |
+          $i = Start-Process "build\instalador\Instalar Meu Drive.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER' -Wait -PassThru
+          if ($i.ExitCode) { Write-Error "Instalador saiu com $($i.ExitCode)"; exit 1 }
+          $d = "$env:LOCALAPPDATA\Programs\Meu Drive"
+          ferramentas/prova_windows.ps1 -Exe "$d\meu_drive.exe" -Argumentos '--mostra' -Saida build/prova/instalado
+          $u = Start-Process "$d\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait -PassThru
+          Start-Sleep 3
+          if (Test-Path "$d\meu_drive.exe") { Write-Error 'Sobrou o app depois de desinstalar'; exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: instalar-meu-drive
