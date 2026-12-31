@@ -30,7 +30,7 @@ void main() {
     await t.pumpWidget(MeuDrive(controle: c, janela: _Janela()));
     await t.pump(const Duration(seconds: 1));
     for (final s in c.secoes.reversed) {
-      c.vaiSecao(s);
+      c.vaiSecao(s.id);
       await t.pumpAndSettle();
       expect(c.secao, s);
     }
