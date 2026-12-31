@@ -18,6 +18,16 @@ enum Material3D {
   sombraEnfeite,
   enfeite,
   numero,
+
+  // Daqui para baixo não são do shader: degradês simples, pintados direto.
+  /// A prateleira sob o mouse acende.
+  luzTampo,
+
+  /// A borda da prateleira que vai receber o que está sendo arrastado.
+  luzBorda,
+
+  /// O clarão em volta dela.
+  clarao,
 }
 
 /// Um retângulo já no espaço da câmera: origem e os dois lados, com x e y
@@ -34,7 +44,9 @@ class Face3D {
 /// Não há buffer de profundidade: quem chama manda as faces de trás para a
 /// frente. Livros são caixas que não se atravessam, então a ordem basta.
 class Tela3D {
-  Tela3D._(this._shader, this._vazia);
+  Tela3D._(this._shader, this._vazia) {
+    _tinta.shader = _shader;
+  }
 
   static Future<Tela3D> carrega() async {
     final p = await ui.FragmentProgram.fromAsset('shaders/estante.frag');
@@ -49,6 +61,8 @@ class Tela3D {
   final ui.FragmentShader _shader;
   final ui.Image _vazia;
   final ui.Paint _tinta = ui.Paint();
+  final ui.Paint _lisa = ui.Paint();
+  ui.Image? _presa; // a textura que está no shader agora
   final Float64List _m = Float64List(16)..[10] = 1;
 
   late ui.Canvas _c;
@@ -91,16 +105,43 @@ class Tela3D {
     final (ox, oy, ow) = f.o;
     final (ux, uy, uw) = f.u;
     final (vx, vy, vw) = f.v;
-    final m = _m;
-    m[0] = ux + _cx * uw;
-    m[1] = uy + _cy * uw;
-    m[3] = uw;
-    m[4] = vx + _cx * vw;
-    m[5] = vy + _cy * vw;
-    m[7] = vw;
-    m[12] = ox + _cx * ow;
-    m[13] = oy + _cy * ow;
-    m[15] = ow;
+    final d = _solta
+      ..[0] = ox
+      ..[1] = oy
+      ..[2] = ow
+      ..[3] = ux
+      ..[4] = uy
+      ..[5] = uw
+      ..[6] = vx
+      ..[7] = vy
+      ..[8] = vw
+      ..[9] = w
+      ..[10] = h
+      ..[11] = opacidade
+      ..[12] = lx
+      ..[13] = ly
+      ..[14] = lw
+      ..[15] = lh
+      ..[16] = a0
+      ..[17] = a1
+      ..[18] = a2
+      ..[19] = a3
+      ..[20] = r
+      ..[21] = g
+      ..[22] = b
+      ..[23] = ca
+      ..[24] = folhas
+      ..[25] = reflexo;
+    faceCrua(d, 0, material.index, textura);
+  }
+
+  final Float64List _solta = Float64List(26);
+
+  /// A mesma face, com os números na ordem de [Faces] a partir de [i].
+  void faceCrua(Float64List d, int i, int material, ui.Image? textura) {
+    final uw = d[i + 5], vw = d[i + 8], ow = d[i + 2];
+    final w = d[i + 9], h = d[i + 10];
+    final m = matriz(d, i);
 
     // Tamanho de um pixel em medidas da face: a derivada da projeção no centro.
     final k = ow + uw * w / 2 + vw * h / 2;
@@ -113,34 +154,42 @@ class Tela3D {
     final fu = math.min(w, (dvy.abs() + dvx.abs()) / det);
     final fv = math.min(h, (duy.abs() + dux.abs()) / det);
 
-    var i = 0;
-    void p(double x) => _shader.setFloat(i++, x);
-    p(w);
-    p(h);
-    p(lx);
-    p(ly);
-    p(lw);
-    p(lh);
-    p(material.index.toDouble());
-    p(opacidade);
-    p(folhas);
-    p(reflexo);
-    p(a0);
-    p(a1);
-    p(a2);
-    p(a3);
-    p(r);
-    p(g);
-    p(b);
-    p(ca);
-    p(fu);
-    p(fv);
-    _shader.setImageSampler(
-      0,
-      textura ?? _vazia,
-      filterQuality: ui.FilterQuality.low,
-    );
-    _tinta.shader = _shader;
+    final al = d[i + 11], sh = _shader;
+    if (material == 0 && d[i + 25] == 0) {
+      // Cor lisa não precisa do shader.
+      _lisa.color = ui.Color.from(
+        alpha: al,
+        red: d[i + 20],
+        green: d[i + 21],
+        blue: d[i + 22],
+      );
+      _c.save();
+      _c.transform(m);
+      _c.drawRect(ui.Rect.fromLTWH(0, 0, w, h), _lisa);
+      _c.restore();
+      faces++;
+      return;
+    }
+    sh.setFloat(0, w);
+    sh.setFloat(1, h);
+    sh.setFloat(2, d[i + 12]);
+    sh.setFloat(3, d[i + 13]);
+    sh.setFloat(4, d[i + 14]);
+    sh.setFloat(5, d[i + 15]);
+    sh.setFloat(6, material.toDouble());
+    sh.setFloat(7, al);
+    sh.setFloat(8, d[i + 24]);
+    sh.setFloat(9, d[i + 25]);
+    for (var k = 0; k < 8; k++) {
+      sh.setFloat(10 + k, d[i + 16 + k]);
+    }
+    sh.setFloat(18, fu);
+    sh.setFloat(19, fv);
+    final im = textura ?? _vazia;
+    if (!identical(im, _presa)) {
+      sh.setImageSampler(0, im, filterQuality: ui.FilterQuality.low);
+      _presa = im;
+    }
     _c.save();
     _c.transform(m);
     _c.drawRect(ui.Rect.fromLTWH(0, 0, w, h), _tinta);
@@ -148,8 +197,27 @@ class Tela3D {
     faces++;
   }
 
+  /// A matriz que leva a face para a tela. Vale até a próxima chamada.
+  Float64List matriz(Float64List d, int i) {
+    final uw = d[i + 5], vw = d[i + 8], ow = d[i + 2], m = _m;
+    m[0] = d[i + 3] + _cx * uw;
+    m[1] = d[i + 4] + _cy * uw;
+    m[3] = uw;
+    m[4] = d[i + 6] + _cx * vw;
+    m[5] = d[i + 7] + _cy * vw;
+    m[7] = vw;
+    m[12] = d[i] + _cx * ow;
+    m[13] = d[i + 1] + _cy * ow;
+    m[15] = ow;
+    return m;
+  }
+
+  /// Esquece a textura presa: chame antes de descartar imagens.
+  void largaTextura() => _presa = null;
+
   void solta() {
     _shader.dispose();
     _vazia.dispose();
+    _presa = null;
   }
 }

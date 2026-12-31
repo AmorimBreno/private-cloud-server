@@ -14,4 +14,7 @@ abstract final class Cores {
   static const sobre = Color.fromRGBO(22, 24, 29, .07);
   static const linha = Color.fromRGBO(22, 24, 29, .1);
   static const sombra = Color.fromRGBO(30, 34, 50, 1);
+  static const escuroSobre = Color(0xff2a2d36);
+  static const perigo = Color(0xffc93b32);
+  static const perigoTexto = Color(0xffb3261e);
 }

@@ -1,0 +1,45 @@
+[package]
+name = "nucleo"
+version = "0.1.0"
+edition = "2021"
+description = "Dono do disco e da rede do app"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+blake3 = "1.8"
+fast_image_resize = { version = "6", features = ["image"] }
+flutter_rust_bridge = "=2.13.0"
+fs4 = "1.1"
+futures-util = "0.3"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "tiff"] }
+jpeg-decoder = { version = "0.3", default-features = false }
+notify = "8"
+reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "stream", "rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "fs", "io-util", "macros"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+trash = "5"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com"] }
+
+[dev-dependencies]
+libc = "0.2"
+tempfile = "3"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

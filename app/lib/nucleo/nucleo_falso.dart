@@ -1,0 +1,711 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'nucleo.dart';
+
+/// Núcleo em memória para testar telas: mesma interface, sem disco nem rede.
+///
+/// Não usa `Timer`. Transferências andam quando o teste chama [anda] e a rede
+/// cai com `sincronia.ligaRede(false)`.
+class NucleoFalso implements Nucleo {
+  NucleoFalso({bool conta = true, this.demora = Duration.zero}) {
+    if (conta) {
+      this.conta._muda(const Sessao(servidor: 'http://teste', usuario: 'teste', aparelho: 'Teste'));
+    }
+    _nos[Arquivos.servidor] = {};
+  }
+
+  /// Espera antes de cada resposta, para ver a tela carregando.
+  Duration demora;
+
+  /// Se definido, a próxima chamada falha com ele.
+  ErroNucleo? proximoErro;
+
+  /// Miniatura por id. Sem entrada, o arquivo não tem miniatura.
+  final Map<String, Miniatura> miniaturasPorId = {};
+
+  /// Pedidos de miniatura cancelados antes de ficarem prontos.
+  final List<String> miniaturasCanceladas = [];
+
+  /// Quando verdadeiro, miniaturas só saem com [soltaMiniaturas].
+  bool seguraMiniaturas = false;
+  final List<void Function()> _miniaturasPresas = [];
+  void soltaMiniaturas() {
+    for (final f in [..._miniaturasPresas]) {
+      f();
+    }
+    _miniaturasPresas.clear();
+  }
+
+  final Map<String, Map<String, ItemArquivo>> _nos = {};
+  final Map<String, Transferencia> _transferencias = {};
+  bool rede = true;
+
+  @override
+  late final DocumentosFalsos documentos = DocumentosFalsos(this);
+  @override
+  late final ArquivosFalsos arquivos = ArquivosFalsos(this);
+  @override
+  late final MiniaturasFalsas miniaturas = MiniaturasFalsas(this);
+  @override
+  late final TransferenciasFalsas transferencias = TransferenciasFalsas(this);
+  @override
+  late final CacheFalso cache = CacheFalso(this);
+  @override
+  late final SincroniaFalsa sincronia = SincroniaFalsa(this);
+  @override
+  late final ContaFalsa conta = ContaFalsa(this);
+
+  @override
+  Future<void> fecha() async {
+    documentos._avisos.close();
+    arquivos._avisos.close();
+    transferencias._avisos.close();
+    sincronia._avisos.close();
+    conta._avisos.close();
+  }
+
+  Future<T> _responde<T>(T Function() f) async {
+    if (demora > Duration.zero) await Future<void>.delayed(demora);
+    final e = proximoErro;
+    if (e != null) {
+      proximoErro = null;
+      throw e;
+    }
+    return f();
+  }
+
+  /// Põe arquivos e pastas prontos em uma fonte.
+  void semeia(Iterable<ItemArquivo> itens) {
+    for (final i in itens) {
+      (_nos[i.fonte] ??= {})[i.id] = i;
+    }
+  }
+
+  /// Leva a transferência até [parte] (0 a 1); em 1 ela termina.
+  void anda(String id, double parte) {
+    final t = _transferencias[id]!;
+    transferencias._poe(
+      _copiaT(t, feito: (t.total * parte).round(), estado: parte >= 1 ? EstadoTransferencia.pronta : EstadoTransferencia.andando),
+    );
+    if (parte >= 1) {
+      final n = _nos[Arquivos.servidor]![t.item];
+      if (n != null) _nos[Arquivos.servidor]![t.item] = _copiaI(n, estado: EstadoLocal.noCache, pendente: false);
+      if (n != null) arquivos._avisos.add(AvisoPasta(Arquivos.servidor, n.pai));
+      sincronia._avisa();
+    }
+  }
+}
+
+ItemArquivo _copiaI(
+  ItemArquivo i, {
+  String? id,
+  String? pai,
+  String? nome,
+  EstadoLocal? estado,
+  bool? pendente,
+  int? itens,
+  Map<String, Object?>? estilo,
+}) => ItemArquivo(
+  fonte: i.fonte,
+  id: id ?? i.id,
+  pai: pai ?? i.pai,
+  nome: nome ?? i.nome,
+  tipo: i.tipo,
+  tamanho: i.tamanho,
+  mudadoEm: i.mudadoEm,
+  estado: estado ?? i.estado,
+  itens: itens ?? i.itens,
+  mime: i.mime,
+  hash: i.hash,
+  largura: i.largura,
+  altura: i.altura,
+  pendente: pendente ?? i.pendente,
+  previas: i.previas,
+  estilo: estilo ?? i.estilo,
+);
+
+Transferencia _copiaT(Transferencia t, {int? feito, required EstadoTransferencia estado}) => Transferencia(
+  id: t.id,
+  sentido: t.sentido,
+  nome: t.nome,
+  item: t.item,
+  feito: feito ?? t.feito,
+  total: t.total,
+  estado: estado,
+);
+
+const _comAcento = 'áàâãäéèêëíìîïóòôõöúùûüçñ';
+const _semAcento = 'aaaaaeeeeiiiiooooouuuucn';
+String _plano(String s) {
+  final b = StringBuffer();
+  for (final c in s.toLowerCase().split('')) {
+    final i = _comAcento.indexOf(c);
+    b.write(i < 0 ? c : _semAcento[i]);
+  }
+  return b.toString();
+}
+
+/// "Foto 2" antes de "Foto 10", "Água" junto do A.
+int comparaNomes(String a, String b) {
+  final parte = RegExp(r'\d+|\D+');
+  final x = parte.allMatches(_plano(a)).map((m) => m[0]!).toList();
+  final y = parte.allMatches(_plano(b)).map((m) => m[0]!).toList();
+  for (var i = 0; i < x.length && i < y.length; i++) {
+    final m = BigInt.tryParse(x[i]), n = BigInt.tryParse(y[i]);
+    final c = m != null && n != null ? m.compareTo(n) : x[i].compareTo(y[i]);
+    if (c != 0) return c;
+  }
+  return x.length != y.length ? x.length - y.length : a.compareTo(b);
+}
+
+class DocumentosFalsos implements Documentos {
+  DocumentosFalsos(this._n);
+  final NucleoFalso _n;
+  final _avisos = StreamController<AvisoDocumentos>.broadcast();
+  final Map<String, Map<String, Documento>> _docs = {};
+  int _relogio = 0;
+
+  Documento _poe(String colecao, String id, Map<String, Object?> corpo) {
+    final m = _docs[colecao] ??= {};
+    final copia = (jsonDecode(jsonEncode(corpo)) as Map).cast<String, Object?>();
+    return m[id] = Documento(
+      colecao: colecao,
+      id: id,
+      corpo: copia,
+      versao: (m[id]?.versao ?? 0) + 1,
+      mudadoEm: DateTime.fromMillisecondsSinceEpoch(1798675200000 + _relogio++),
+      pendente: !_n.rede,
+    );
+  }
+
+  @override
+  Future<Documento?> le(String colecao, String id) => _n._responde(() => _docs[colecao]?[id]);
+
+  @override
+  Future<List<Documento>> lista(String colecao, {int limite = 500, String? depoisDe}) => _n._responde(() {
+    final l = [...?_docs[colecao]?.values]..sort((a, b) => b.mudadoEm.compareTo(a.mudadoEm));
+    final i = depoisDe == null ? 0 : l.indexWhere((d) => d.id == depoisDe) + 1;
+    return l.skip(i).take(limite).toList();
+  });
+
+  @override
+  Future<List<Documento>> busca(String texto, {List<String>? colecoes, int limite = 50}) => _n._responde(() {
+    final q = _plano(texto.trim()).split(RegExp(r'\s+'));
+    return [
+      for (final c in _docs.entries)
+        if (colecoes == null || colecoes.contains(c.key))
+          for (final d in c.value.values)
+            if (q.every((p) => RegExp('(^|[^a-z0-9])${RegExp.escape(p)}').hasMatch(_plano(jsonEncode(d.corpo))))) d,
+    ].take(limite).toList();
+  });
+
+  @override
+  Future<Documento> grava(String colecao, String id, Map<String, Object?> corpo) => _n._responde(() {
+    final d = _poe(colecao, id, corpo);
+    _avisos.add(AvisoDocumentos(colecao, [id]));
+    _n.sincronia._avisa();
+    return d;
+  });
+
+  @override
+  Future<void> apaga(String colecao, String id) => _n._responde(() {
+    if (_docs[colecao]?.remove(id) != null) _avisos.add(AvisoDocumentos(colecao, [id]));
+  });
+
+  @override
+  Future<void> lote(List<MudancaDocumento> mudancas) => _n._responde(() {
+    final por = <String, List<String>>{};
+    for (final m in mudancas) {
+      m.corpo == null ? _docs[m.colecao]?.remove(m.id) : _poe(m.colecao, m.id, m.corpo!);
+      (por[m.colecao] ??= []).add(m.id);
+    }
+    por.forEach((c, ids) => _avisos.add(AvisoDocumentos(c, ids)));
+  });
+
+  @override
+  Stream<AvisoDocumentos> observa([String? colecao]) =>
+      _avisos.stream.where((a) => colecao == null || a.colecao == colecao);
+}
+
+class ArquivosFalsos implements Arquivos {
+  ArquivosFalsos(this._n);
+  final NucleoFalso _n;
+  final _avisos = StreamController<AvisoPasta>.broadcast();
+  final List<Fonte> _fontes = [const Fonte(id: Arquivos.servidor, tipo: TipoFonte.servidor, nome: 'Meu drive')];
+
+  Map<String, ItemArquivo> _f(String fonte) =>
+      _n._nos[fonte] ?? (throw const ErroNucleo(CodigoErro.naoEncontrado, 'Esta pasta não está mais aqui.'));
+  ItemArquivo _i(String fonte, String id) =>
+      _f(fonte)[id] ?? (throw const ErroNucleo(CodigoErro.naoEncontrado, 'Este item não está mais aqui.'));
+  void _escreve(String fonte) {
+    if (_fontes.any((f) => f.id == fonte && f.soLeitura)) {
+      throw const ErroNucleo(CodigoErro.soLeitura, 'Esta pasta está aberta só para leitura.');
+    }
+  }
+
+  ItemArquivo _vivo(ItemArquivo i) =>
+      i.ehPasta ? _copiaI(i, itens: _f(i.fonte).values.where((x) => x.pai == i.id).length) : i;
+  void _avisa(String fonte, String pasta) => _avisos.add(AvisoPasta(fonte, pasta));
+  void _livre(String fonte, String pai, String nome, [String? menos]) {
+    if (nome.trim().isEmpty || nome.contains('/')) {
+      throw const ErroNucleo(CodigoErro.nomeInvalido, 'Este nome não pode ser usado.');
+    }
+    if (_f(fonte).values.any((x) => x.pai == pai && x.id != menos && _plano(x.nome) == _plano(nome))) {
+      throw ErroNucleo(CodigoErro.jaExiste, 'Já existe um item chamado "$nome" aqui.');
+    }
+  }
+
+  @override
+  Future<List<Fonte>> fontes() => _n._responde(() => List.of(_fontes));
+
+  @override
+  Future<Fonte> abrePasta(String caminho, {String? nome, bool soLeitura = false}) => _n._responde(() {
+    final f = Fonte(
+      id: 'local:$caminho',
+      tipo: TipoFonte.pastaLocal,
+      nome: nome ?? caminho.split(RegExp(r'[/\\]')).last,
+      soLeitura: soLeitura,
+      caminho: caminho,
+    );
+    _fontes
+      ..removeWhere((x) => x.id == f.id)
+      ..add(f);
+    _n._nos[f.id] ??= {};
+    return f;
+  });
+
+  @override
+  Future<void> esqueceFonte(String fonte) => _n._responde(() => _fontes.removeWhere((f) => f.id == fonte));
+
+  int Function(ItemArquivo, ItemArquivo) _ordem(Ordem o) => (a, b) {
+    if (o.pastasPrimeiro && a.ehPasta != b.ehPasta) return a.ehPasta ? -1 : 1;
+    final c = switch (o.por) {
+      CampoOrdem.nome => 0,
+      CampoOrdem.data => a.mudadoEm.compareTo(b.mudadoEm),
+      CampoOrdem.tamanho => a.tamanho.compareTo(b.tamanho),
+      CampoOrdem.tipo => a.tipo.index.compareTo(b.tipo.index),
+    };
+    return (c != 0 ? c : comparaNomes(a.nome, b.nome)) * (o.crescente ? 1 : -1);
+  };
+
+  @override
+  Future<PaginaArquivos> lista(
+    String fonte,
+    String pasta, {
+    Ordem ordem = const Ordem(),
+    int inicio = 0,
+    int limite = 200,
+    Set<TipoItem> tipos = const {},
+  }) => _n._responde(() {
+    final l = _f(fonte).values.where((i) => i.pai == pasta && (tipos.isEmpty || tipos.contains(i.tipo))).toList()
+      ..sort(_ordem(ordem));
+    return PaginaArquivos(itens: l.skip(inicio).take(limite).map(_vivo).toList(), inicio: inicio, total: l.length);
+  });
+
+  @override
+  Future<void> renova(String fonte, String pasta) => _n._responde(() => _avisa(fonte, pasta));
+
+  @override
+  Future<ItemArquivo> item(String fonte, String id) => _n._responde(() => _vivo(_i(fonte, id)));
+
+  @override
+  Future<List<ItemArquivo>> trilha(String fonte, String id) => _n._responde(() {
+    final r = <ItemArquivo>[];
+    for (var x = id; x.isNotEmpty; x = r.first.pai) {
+      r.insert(0, _vivo(_i(fonte, x)));
+    }
+    return r;
+  });
+
+  @override
+  Future<List<ItemArquivo>> busca(String fonte, String texto, {String em = '', int limite = 100}) => _n._responde(() {
+    final q = _plano(texto.trim());
+    bool dentro(ItemArquivo i) {
+      for (var p = i.pai; ; p = _i(fonte, p).pai) {
+        if (p == em) return true;
+        if (p.isEmpty) return false;
+      }
+    }
+
+    return (_f(fonte).values.where((i) => _plano(i.nome).contains(q) && dentro(i)).toList()
+          ..sort((a, b) => comparaNomes(a.nome, b.nome)))
+        .take(limite)
+        .toList();
+  });
+
+  @override
+  Future<Espaco> espaco(String fonte) => _n._responde(() {
+    final usado = _f(fonte).values.fold(0, (s, i) => s + i.tamanho);
+    const total = 500 * 1000 * 1000 * 1000;
+    return Espaco(usado: usado, livre: total - usado, total: total);
+  });
+
+  @override
+  Future<ItemArquivo> criaPasta(String fonte, String pai, String nome, {Map<String, Object?> estilo = const {}}) =>
+      _n._responde(() {
+        _escreve(fonte);
+        _livre(fonte, pai, nome);
+        final i = ItemArquivo(
+          fonte: fonte,
+          id: novoId(),
+          pai: pai,
+          nome: nome.trim(),
+          tipo: TipoItem.pasta,
+          mudadoEm: DateTime.now(),
+          itens: 0,
+          pendente: !_n.rede,
+          estilo: estilo,
+        );
+        _f(fonte)[i.id] = i;
+        _avisa(fonte, pai);
+        return i;
+      });
+
+  @override
+  Future<ItemArquivo> mudaEstilo(String fonte, String id, Map<String, Object?> estilo) => _n._responde(() {
+    final i = _f(fonte)[id] = _copiaI(_i(fonte, id), estilo: estilo);
+    _avisa(fonte, i.pai);
+    return i;
+  });
+
+  @override
+  Future<ItemArquivo> renomeia(String fonte, String id, String nome) => _n._responde(() {
+    _escreve(fonte);
+    final i = _i(fonte, id);
+    _livre(fonte, i.pai, nome, id);
+    final novo = _f(fonte)[id] = _copiaI(i, nome: nome.trim(), pendente: !_n.rede);
+    _avisa(fonte, i.pai);
+    return novo;
+  });
+
+  ResultadoItens _varios(List<String> ids, ItemArquivo Function(String) f) {
+    final itens = <ItemArquivo>[], falhas = <String, ErroNucleo>{};
+    for (final id in ids) {
+      try {
+        itens.add(f(id));
+      } on ErroNucleo catch (e) {
+        falhas[id] = e;
+      }
+    }
+    return ResultadoItens(itens: itens, falhas: falhas);
+  }
+
+  @override
+  Future<ResultadoItens> move(String fonte, List<String> ids, String paraPasta) => _n._responde(() {
+    _escreve(fonte);
+    final r = _varios(ids, (id) {
+      final i = _i(fonte, id);
+      for (var p = paraPasta; p.isNotEmpty; p = _i(fonte, p).pai) {
+        if (p == id) throw const ErroNucleo(CodigoErro.recusado, 'Uma pasta não pode ir para dentro dela mesma.');
+      }
+      _livre(fonte, paraPasta, i.nome, id);
+      _avisa(fonte, i.pai);
+      return _f(fonte)[id] = _copiaI(i, pai: paraPasta, pendente: !_n.rede);
+    });
+    _avisa(fonte, paraPasta);
+    return r;
+  });
+
+  @override
+  Future<ResultadoItens> copia(String fonte, List<String> ids, String paraPasta) => _n._responde(() {
+    _escreve(fonte);
+    ItemArquivo uma(ItemArquivo i, String pai) {
+      var nome = i.nome;
+      final ponto = i.ehPasta ? -1 : nome.lastIndexOf('.');
+      for (var k = 2; _f(fonte).values.any((x) => x.pai == pai && _plano(x.nome) == _plano(nome)); k++) {
+        nome = ponto > 0 ? '${i.nome.substring(0, ponto)} ($k)${i.nome.substring(ponto)}' : '${i.nome} ($k)';
+      }
+      final n = _copiaI(i, id: novoId(), pai: pai, nome: nome);
+      final filhos = _f(fonte).values.where((x) => x.pai == i.id).toList();
+      _f(fonte)[n.id] = n;
+      for (final f in filhos) {
+        uma(f, n.id);
+      }
+      return n;
+    }
+
+    final r = _varios(ids, (id) => uma(_i(fonte, id), paraPasta));
+    _avisa(fonte, paraPasta);
+    return r;
+  });
+
+  @override
+  Future<ResultadoItens> paraLixeira(String fonte, List<String> ids) => _n._responde(() {
+    _escreve(fonte);
+    return _varios(ids, (id) {
+      final i = _i(fonte, id);
+      void tira(String x) {
+        for (final f in _f(fonte).values.where((f) => f.pai == x).toList()) {
+          tira(f.id);
+        }
+        _f(fonte).remove(x);
+      }
+
+      tira(id);
+      _avisa(fonte, i.pai);
+      return i;
+    });
+  });
+
+  @override
+  Future<String> abre(String fonte, String id, {bool baixa = false}) => _n._responde(() {
+    final i = _i(fonte, id);
+    if (i.estado == EstadoLocal.soNaNuvem) {
+      if (!baixa) throw const ErroNucleo(CodigoErro.soNaNuvem, 'Este arquivo ainda não está neste aparelho.');
+      if (!_n.rede) throw const ErroNucleo(CodigoErro.semConexao, 'Sem conexão com o servidor.');
+      _f(fonte)[id] = _copiaI(i, estado: EstadoLocal.noCache);
+      _avisa(fonte, i.pai);
+    }
+    return '/falso/$id/${i.nome}';
+  });
+
+  @override
+  Stream<AvisoPasta> observa(String fonte) => _avisos.stream.where((a) => a.fonte == fonte);
+}
+
+class MiniaturasFalsas implements Miniaturas {
+  MiniaturasFalsas(this._n);
+  final NucleoFalso _n;
+
+  @override
+  PedidoMiniatura pede(String fonte, String id, {required int lado, int prioridade = 0}) {
+    final c = Completer<Miniatura?>();
+    void entrega() {
+      if (!c.isCompleted) c.complete(_n.miniaturasPorId[id]);
+    }
+
+    _n.seguraMiniaturas ? _n._miniaturasPresas.add(entrega) : scheduleMicrotask(entrega);
+    return PedidoMiniatura(c.future, () {
+      if (c.isCompleted) return;
+      _n.miniaturasCanceladas.add(id);
+      c.complete(null);
+    });
+  }
+}
+
+class TransferenciasFalsas implements Transferencias {
+  TransferenciasFalsas(this._n);
+  final NucleoFalso _n;
+  final _avisos = StreamController<Transferencia>.broadcast();
+
+  void _poe(Transferencia t) {
+    _n._transferencias[t.id] = t;
+    _avisos.add(t);
+  }
+
+  Transferencia _t(String id) =>
+      _n._transferencias[id] ?? (throw const ErroNucleo(CodigoErro.naoEncontrado, 'Este envio não existe mais.'));
+
+  @override
+  Future<ItemArquivo> envia(String caminho, {String pasta = '', String? nome}) => _n._responde(() {
+    final n = nome ?? caminho.split(RegExp(r'[/\\]')).last;
+    final i = ItemArquivo(
+      fonte: Arquivos.servidor,
+      id: novoId(),
+      pai: pasta,
+      nome: n,
+      tipo: TipoItem.outro,
+      tamanho: 1000000,
+      mudadoEm: DateTime.now(),
+      estado: EstadoLocal.esperandoEnvio,
+      pendente: true,
+    );
+    _n._nos[Arquivos.servidor]![i.id] = i;
+    _n.arquivos._avisa(Arquivos.servidor, pasta);
+    _poe(
+      Transferencia(
+        id: 'envio-${i.id}',
+        sentido: SentidoTransferencia.envio,
+        nome: n,
+        item: i.id,
+        feito: 0,
+        total: i.tamanho,
+        estado: _n.rede ? EstadoTransferencia.naFila : EstadoTransferencia.esperandoRede,
+      ),
+    );
+    _n.sincronia._avisa();
+    return i;
+  });
+
+  @override
+  Future<Transferencia> baixa(String item, {String? destino}) => _n._responde(() {
+    final i = _n.arquivos._i(Arquivos.servidor, item);
+    final t = Transferencia(
+      id: 'recebimento-$item',
+      sentido: SentidoTransferencia.recebimento,
+      nome: i.nome,
+      item: item,
+      feito: 0,
+      total: i.tamanho,
+      estado: _n.rede ? EstadoTransferencia.naFila : EstadoTransferencia.esperandoRede,
+    );
+    _poe(t);
+    return t;
+  });
+
+  @override
+  Future<List<Transferencia>> lista() => _n._responde(() => _n._transferencias.values.toList());
+  @override
+  Stream<Transferencia> observa() => _avisos.stream;
+  @override
+  Future<void> pausa(String id) => _n._responde(() => _poe(_copiaT(_t(id), estado: EstadoTransferencia.pausada)));
+  @override
+  Future<void> retoma(String id) => _n._responde(
+    () => _poe(_copiaT(_t(id), estado: _n.rede ? EstadoTransferencia.naFila : EstadoTransferencia.esperandoRede)),
+  );
+  @override
+  Future<void> cancela(String id) => _n._responde(() {
+    final t = _t(id);
+    _poe(_copiaT(t, estado: EstadoTransferencia.cancelada));
+    _n._transferencias.remove(id);
+    if (t.sentido == SentidoTransferencia.envio) {
+      final i = _n._nos[Arquivos.servidor]!.remove(t.item);
+      if (i != null) _n.arquivos._avisa(Arquivos.servidor, i.pai);
+    }
+  });
+}
+
+class CacheFalso implements CacheArquivos {
+  CacheFalso(this._n);
+  final NucleoFalso _n;
+  int _limite = 5 * 1024 * 1024 * 1024, _limiteMini = 500 * 1024 * 1024;
+
+  Iterable<ItemArquivo> _com(EstadoLocal e) => _n._nos[Arquivos.servidor]!.values.where((i) => i.estado == e);
+
+  @override
+  Future<UsoCache> uso() => _n._responde(
+    () => UsoCache(
+      arquivos: _com(EstadoLocal.noCache).fold(0, (s, i) => s + i.tamanho),
+      fixados: _com(EstadoLocal.fixado).fold(0, (s, i) => s + i.tamanho),
+      limite: _limite,
+      miniaturas: 0,
+      limiteMiniaturas: _limiteMini,
+    ),
+  );
+  @override
+  Future<void> defineLimite({int? arquivos, int? miniaturas}) => _n._responde(() {
+    _limite = arquivos ?? _limite;
+    _limiteMini = miniaturas ?? _limiteMini;
+  });
+  @override
+  Future<void> fixa(String item, bool fixado) => _n._responde(() {
+    final i = _n.arquivos._i(Arquivos.servidor, item);
+    _n._nos[Arquivos.servidor]![item] = _copiaI(i, estado: fixado ? EstadoLocal.fixado : EstadoLocal.noCache);
+    _n.arquivos._avisa(Arquivos.servidor, i.pai);
+  });
+  @override
+  Future<void> limpa() => _n._responde(() {
+    for (final i in _com(EstadoLocal.noCache).toList()) {
+      _n._nos[Arquivos.servidor]![i.id] = _copiaI(i, estado: EstadoLocal.soNaNuvem);
+    }
+  });
+}
+
+class SincroniaFalsa implements Sincronia {
+  SincroniaFalsa(this._n);
+  final NucleoFalso _n;
+  final _avisos = StreamController<EstadoSincronia>.broadcast();
+
+  /// Conflitos que a tela deve mostrar.
+  final List<Conflito> semeados = [];
+  final List<(String, EscolhaConflito)> resolvidos = [];
+
+  Iterable<Documento> get _docs =>
+      _n.documentos._docs.values.expand((m) => m.values).where((d) => d.pendente && d.colecao != Colecoes.ajustes);
+  Iterable<ItemArquivo> get _itens => _n._nos[Arquivos.servidor]!.values.where((i) => i.pendente);
+
+  void _avisa() => _avisos.add(agora);
+
+  @override
+  EstadoSincronia get agora => EstadoSincronia(
+    conexao: _n.conta.sessao == null
+        ? Conexao.semConta
+        : _n.rede
+        ? Conexao.conectado
+        : Conexao.desconectado,
+    pendentes: _docs.length + _itens.length,
+    conflitos: semeados.length,
+  );
+  @override
+  Stream<EstadoSincronia> observa() => _avisos.stream;
+
+  @override
+  Future<void> tenta() => _n._responde(() {
+    if (!_n.rede) return;
+    for (final m in _n.documentos._docs.values) {
+      m.updateAll(
+        (_, d) => Documento(colecao: d.colecao, id: d.id, corpo: d.corpo, versao: d.versao, mudadoEm: d.mudadoEm),
+      );
+    }
+    final nos = _n._nos[Arquivos.servidor]!;
+    nos.updateAll((_, i) => i.estado == EstadoLocal.esperandoEnvio ? i : _copiaI(i, pendente: false));
+    _avisa();
+  });
+
+  @override
+  Future<void> ligaRede(bool ligada) async {
+    _n.rede = ligada;
+    _avisa();
+    if (ligada) await tenta();
+  }
+
+  @override
+  Future<List<MudancaPendente>> pendentes() => _n._responde(
+    () => [
+      for (final d in _docs) MudancaPendente(id: d.id, descricao: 'Gravar ${d.colecao}', em: d.mudadoEm, tentativas: 0),
+      for (final i in _itens) MudancaPendente(id: i.id, descricao: 'Enviar ${i.nome}', em: i.mudadoEm, tentativas: 0),
+    ],
+  );
+  @override
+  Future<List<Conflito>> conflitos() => _n._responde(() => List.of(semeados));
+  @override
+  Future<void> resolve(String conflito, EscolhaConflito escolha) => _n._responde(() {
+    semeados.removeWhere((c) => c.id == conflito);
+    resolvidos.add((conflito, escolha));
+    _avisa();
+  });
+}
+
+class ContaFalsa implements Conta {
+  ContaFalsa(this._n);
+  final NucleoFalso _n;
+  final _avisos = StreamController<Sessao?>.broadcast();
+  Sessao? _sessao;
+
+  void _muda(Sessao? s) {
+    _sessao = s;
+    _avisos.add(s);
+  }
+
+  @override
+  Sessao? get sessao => _sessao;
+  @override
+  Stream<Sessao?> observa() => _avisos.stream;
+  @override
+  Future<Sessao> entra({
+    required String servidor,
+    required String usuario,
+    required String senha,
+    required String aparelho,
+  }) => _n._responde(() {
+    if (!_n.rede) throw const ErroNucleo(CodigoErro.semConexao, 'Sem conexão com o servidor.');
+    if (senha.isEmpty) throw const ErroNucleo(CodigoErro.senhaErrada, 'Usuário ou senha não conferem.');
+    final s = Sessao(servidor: servidor, usuario: usuario, aparelho: aparelho);
+    _muda(s);
+    _n.sincronia._avisa();
+    return s;
+  });
+  @override
+  Future<Sessao> cria({
+    required String servidor,
+    required String usuario,
+    required String senha,
+    required String aparelho,
+  }) => entra(servidor: servidor, usuario: usuario, senha: senha, aparelho: aparelho);
+  @override
+  Future<void> sai() => _n._responde(() {
+    _muda(null);
+    _n.sincronia._avisa();
+  });
+}

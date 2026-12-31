@@ -35,6 +35,11 @@ class ControlePaginas extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A página não volta mais (a aba fechou): sai da árvore já.
+  void tira(String id) {
+    if (id != _atual && _ordem.remove(id)) notifyListeners();
+  }
+
   /// O sistema pediu memória: fica só a página à vista.
   void encolhe() {
     if (_ordem.length == 1) return;
