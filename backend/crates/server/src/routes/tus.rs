@@ -293,11 +293,15 @@ async fn handle_post_finish(
     }
 
     let device_name: String = if let Some(did) = device_id {
-        sqlx::query_scalar("SELECT name FROM devices WHERE id = $1")
-            .bind(did)
-            .fetch_optional(&mut *tx)
-            .await?
-            .unwrap_or_else(|| "Dispositivo".to_string())
+        if let Some(cached) = state.get_cached_device_name(did).await {
+            cached
+        } else {
+            sqlx::query_scalar("SELECT name FROM devices WHERE id = $1")
+                .bind(did)
+                .fetch_optional(&mut *tx)
+                .await?
+                .unwrap_or_else(|| "Dispositivo".to_string())
+        }
     } else {
         "Upload direto".to_string()
     };

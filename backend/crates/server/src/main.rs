@@ -1,4 +1,5 @@
 mod auth;
+mod calendar_engine;
 mod config;
 mod error;
 mod routes;

@@ -130,6 +130,12 @@ struct NodesCursor {
     id: Uuid,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+struct GalleryCursor {
+    ts: DateTime<Utc>,
+    id: Uuid,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct ListNodesQuery {
     pub parent_id: Option<Uuid>,
@@ -263,6 +269,126 @@ fn encode_cursor(node: &NodeDto) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
+fn decode_gallery_cursor(raw: &str) -> AppResult<GalleryCursor> {
+    let bytes = URL_SAFE_NO_PAD
+        .decode(raw)
+        .map_err(|_| AppError::BadRequest("Cursor de galeria inválido".to_string()))?;
+    serde_json::from_slice(&bytes)
+        .map_err(|_| AppError::BadRequest("Cursor de galeria corrompido".to_string()))
+}
+
+fn encode_gallery_cursor(node: &NodeDto) -> String {
+    let c = GalleryCursor {
+        ts: node.taken_at.unwrap_or(node.created_at),
+        id: node.id,
+    };
+    let bytes = serde_json::to_vec(&c).unwrap_or_default();
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// Caminho rápido O(1) para o Modo Galeria (`media_only=true`) com cursor keyset sobre
+/// `idx_nodes_parent_gallery (parent_id, COALESCE(taken_at, created_at) DESC, id ASC)`.
+async fn list_nodes_gallery_keyset(
+    state: &AppState,
+    query: &ListNodesQuery,
+    limit: i64,
+    fetch_limit: i64,
+) -> AppResult<Json<NodesPageDto>> {
+    let cursor = match query.cursor.as_deref() {
+        Some(raw) if !raw.is_empty() => Some(decode_gallery_cursor(raw)?),
+        _ => None,
+    };
+
+    let parent_clause = if query.parent_id.is_some() {
+        "n.parent_id = $1"
+    } else {
+        "n.parent_id IS NULL"
+    };
+
+    let mut rows = if let Some(cur) = cursor {
+        let sql = format!(
+            r#"
+            SELECT
+                n.id, n.parent_id, n.kind, n.name, n.mime_type, n.size_bytes,
+                n.preview_size_bytes, n.thumb_size_bytes, n.blake3_hash, n.processing_state,
+                n.thumbhash, n.width, n.height, n.duration_ms, n.page_count,
+                n.taken_at, n.gps_lat, n.gps_lng, n.location_name, n.created_by_device_name,
+                n.has_preview, n.has_higher_quality,
+                n.is_attachment, n.is_pinned, n.pinned_order, n.folder_style,
+                n.extracted_metadata, n.custom_props, n.version, n.last_opened_at,
+                n.created_at, n.updated_at, n.deleted_at,
+                0::bigint AS item_count,
+                ARRAY[]::TEXT[] AS preview_hashes
+            FROM nodes n
+            WHERE n.deleted_at IS NULL
+              AND n.is_attachment = FALSE
+              AND n.kind = 'file'
+              AND (n.mime_type LIKE 'image/%' OR n.mime_type LIKE 'video/%')
+              AND {parent_clause}
+              AND (
+                  COALESCE(n.taken_at, n.created_at) < $2
+                  OR (COALESCE(n.taken_at, n.created_at) = $2 AND n.id > $3)
+              )
+            ORDER BY COALESCE(n.taken_at, n.created_at) DESC, n.id ASC
+            LIMIT $4
+            "#
+        );
+        sqlx::query_as::<_, NodeRow>(&sql)
+            .bind(query.parent_id)
+            .bind(cur.ts)
+            .bind(cur.id)
+            .bind(fetch_limit)
+            .fetch_all(&state.pool)
+            .await?
+    } else {
+        let sql = format!(
+            r#"
+            SELECT
+                n.id, n.parent_id, n.kind, n.name, n.mime_type, n.size_bytes,
+                n.preview_size_bytes, n.thumb_size_bytes, n.blake3_hash, n.processing_state,
+                n.thumbhash, n.width, n.height, n.duration_ms, n.page_count,
+                n.taken_at, n.gps_lat, n.gps_lng, n.location_name, n.created_by_device_name,
+                n.has_preview, n.has_higher_quality,
+                n.is_attachment, n.is_pinned, n.pinned_order, n.folder_style,
+                n.extracted_metadata, n.custom_props, n.version, n.last_opened_at,
+                n.created_at, n.updated_at, n.deleted_at,
+                0::bigint AS item_count,
+                ARRAY[]::TEXT[] AS preview_hashes
+            FROM nodes n
+            WHERE n.deleted_at IS NULL
+              AND n.is_attachment = FALSE
+              AND n.kind = 'file'
+              AND (n.mime_type LIKE 'image/%' OR n.mime_type LIKE 'video/%')
+              AND {parent_clause}
+            ORDER BY COALESCE(n.taken_at, n.created_at) DESC, n.id ASC
+            LIMIT $2
+            "#
+        );
+        sqlx::query_as::<_, NodeRow>(&sql)
+            .bind(query.parent_id)
+            .bind(fetch_limit)
+            .fetch_all(&state.pool)
+            .await?
+    };
+
+    let has_more = rows.len() as i64 > limit;
+    if has_more {
+        rows.truncate(limit as usize);
+    }
+    let items: Vec<NodeDto> = rows.into_iter().map(NodeDto::from).collect();
+    let next_cursor = if has_more {
+        items.last().map(encode_gallery_cursor)
+    } else {
+        None
+    };
+
+    Ok(Json(NodesPageDto {
+        items,
+        next_cursor,
+        has_more,
+    }))
+}
+
 /// Lista itens de uma pasta com paginação keyset (`limit` default 200, máx 500),
 /// queries separadas `IS NULL` vs `= $1` e `LATERAL` em Index-Only Scan.
 /// Suporta também Modo Galeria (`media_only=true`) e ordenação/filtros opcionais.
@@ -273,6 +399,25 @@ pub async fn list_nodes(
 ) -> AppResult<Json<NodesPageDto>> {
     let limit = query.limit.clamp(1, 500);
     let fetch_limit = limit + 1;
+
+    // Modo Galeria padrão (sem sort customizado / offset): Keyset O(1) em idx_nodes_parent_gallery!
+    let is_pure_gallery = query.media_only
+        && query.kind.is_none()
+        && query.mime_prefix.is_none()
+        && query.offset == 0
+        && !query.include_attachments
+        && query
+            .sort_by
+            .as_deref()
+            .is_none_or(|s| s.is_empty() || s == "default" || s == "taken_at")
+        && !query
+            .sort_dir
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("asc"));
+
+    if is_pure_gallery {
+        return list_nodes_gallery_keyset(&state, &query, limit, fetch_limit).await;
+    }
 
     let has_custom_query = query.media_only
         || query.kind.is_some()
@@ -1754,6 +1899,122 @@ pub async fn get_thumbnail(
         if variant == "thumb" {
             state.put_cached_thumb(cache_key, shared.clone()).await;
         }
+        shared
+    };
+
+    let mut resp_headers = HeaderMap::new();
+    resp_headers.insert(CONTENT_TYPE, HeaderValue::from_static("image/webp"));
+    resp_headers.insert(CONTENT_LENGTH, HeaderValue::from(bytes.len()));
+    resp_headers.insert(
+        CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=31536000, immutable"),
+    );
+    if let Ok(etag) = HeaderValue::from_str(&etag_val) {
+        resp_headers.insert(ETAG, etag);
+    }
+
+    Ok((StatusCode::OK, resp_headers, Body::from(bytes)).into_response())
+}
+
+/// Renderiza e cacheia sob demanda uma página específica (`1..=60`) de um arquivo PDF em WebP
+/// para o bloco `pdf` embutido em Anotações e o leitor em tela cheia.
+pub async fn get_pdf_page(
+    State(state): State<AppState>,
+    _auth: AuthUser,
+    headers: HeaderMap,
+    Path((node_id, page)): Path<(Uuid, i32)>,
+) -> AppResult<Response> {
+    if !(1..=200).contains(&page) {
+        return Err(AppError::BadRequest(
+            "Número da página deve estar entre 1 e 200".to_string(),
+        ));
+    }
+
+    type PdfNodeRow = (Option<String>, Option<String>, Option<String>, Option<i32>);
+    let row: Option<PdfNodeRow> =
+        sqlx::query_as(
+            "SELECT storage_key, mime_type, blake3_hash, page_count FROM nodes WHERE id = $1 AND kind = 'file' AND deleted_at IS NULL",
+        )
+        .bind(node_id)
+        .fetch_optional(&state.pool)
+        .await?;
+
+    let (Some(storage_key), mime_type, blake3_hash, page_count) =
+        row.ok_or_else(|| AppError::NotFound("Arquivo PDF não encontrado".to_string()))?
+    else {
+        return Err(AppError::NotFound("Arquivo sem conteúdo físico".to_string()));
+    };
+
+    if mime_type.as_deref() != Some("application/pdf") && !storage_key.to_ascii_lowercase().ends_with(".pdf") {
+        return Err(AppError::BadRequest("O arquivo informado não é um PDF".to_string()));
+    }
+    if let Some(total) = page_count {
+        if page > total {
+            return Err(AppError::NotFound(format!(
+                "Página {page} fora do intervalo (total: {total})"
+            )));
+        }
+    }
+
+    let hash_key = blake3_hash
+        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        .unwrap_or_else(|| node_id.simple().to_string());
+    let etag_val = format!("\"{hash_key}-p{page}\"");
+
+    if let Some(inm) = headers.get(IF_NONE_MATCH).and_then(|v| v.to_str().ok()) {
+        if inm.trim() == etag_val {
+            return Ok((
+                StatusCode::NOT_MODIFIED,
+                [
+                    (ETAG, etag_val),
+                    (
+                        CACHE_CONTROL,
+                        "private, max-age=31536000, immutable".to_string(),
+                    ),
+                ],
+            )
+                .into_response());
+        }
+    }
+
+    let prefix = &hash_key[..2];
+    let page_path = state
+        .config
+        .storage_root
+        .join("thumbnails")
+        .join(prefix)
+        .join(&hash_key)
+        .join(format!("page_{page}.webp"));
+
+    let cache_key = format!("{hash_key}:p{page}");
+    let bytes = if let Some(cached) = state.get_cached_thumb(&cache_key).await {
+        cached
+    } else if tokio::fs::try_exists(&page_path).await.unwrap_or(false) {
+        let raw = tokio::fs::read(&page_path).await?;
+        let shared = Bytes::from(raw);
+        state.put_cached_thumb(cache_key, shared.clone()).await;
+        shared
+    } else {
+        let pdf_full = safe_join_storage(&state.config.storage_root, &storage_key)?;
+        let dest_clone = page_path.clone();
+        // Usa o semáforo de mídia para impedir explosão de RAM se 20 páginas forem pedidas ao mesmo tempo
+        let _permit = state
+            .media_semaphore
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| AppError::ServiceUnavailable("Worker ocupado".to_string()))?;
+
+        tokio::task::spawn_blocking(move || {
+            crate::worker::media::render_pdf_page_webp(&pdf_full, &dest_clone, page)
+        })
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
+        .map_err(AppError::NotFound)?;
+
+        let raw = tokio::fs::read(&page_path).await?;
+        let shared = Bytes::from(raw);
+        state.put_cached_thumb(cache_key, shared.clone()).await;
         shared
     };
 

@@ -12,8 +12,10 @@ use sqlx::{Acquire, FromRow, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::auth::AuthUser;
+use crate::calendar_engine::{extract_plain_text_from_doc, parse_note_date};
 use crate::error::{AppError, AppResult};
 use crate::routes::nodes::validate_move_target;
+use crate::routes::notes::compute_has_date_column;
 use crate::state::AppState;
 use crate::sync_log::{SYNC_SEQ_ADVISORY_KEY, TREE_MOVE_ADVISORY_KEY};
 
@@ -663,20 +665,77 @@ async fn execute_entity_op(
             let title_opt = payload.get("title").and_then(Value::as_str);
             let kind = payload.get("kind").and_then(Value::as_str).unwrap_or("notion");
             let icon_opt = payload.get("icon").and_then(Value::as_str);
+            let color_opt = payload.get("color").and_then(Value::as_str);
             let is_pinned_opt = payload.get("is_pinned").and_then(Value::as_bool);
             let parent_note_id = payload
                 .get("parent_note_id")
                 .and_then(Value::as_str)
                 .and_then(|s| Uuid::parse_str(s).ok());
+            let has_folder_key = map.is_some_and(|m| m.contains_key("folder_id"));
+            let folder_id = payload
+                .get("folder_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            let database_id = payload
+                .get("database_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            let doc_json_opt = payload.get("doc_json").cloned();
+            let plain_opt = doc_json_opt.as_ref().map(extract_plain_text_from_doc);
+            let custom_props_opt = payload.get("custom_props").cloned();
+            let event_type_opt = payload.get("event_type").and_then(Value::as_str);
+            let has_ev_date = map.is_some_and(|m| m.contains_key("event_date_raw"));
+            let event_date_raw = payload.get("event_date_raw").and_then(Value::as_str);
+            let parsed_date = event_date_raw.and_then(parse_note_date);
+            let event_fields_opt = payload.get("event_fields").cloned();
+            let linked_media_id = payload
+                .get("linked_media_entry_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            let has_rec = map.is_some_and(|m| m.contains_key("recurrence"));
+            let recurrence_opt = payload.get("recurrence").filter(|v| !v.is_null()).cloned();
+            let is_completed_opt = payload.get("is_completed").and_then(Value::as_bool);
 
             let ver: i64 = sqlx::query_scalar(
                 r#"
-                INSERT INTO notes (id, parent_note_id, kind, title, icon, is_pinned)
-                VALUES ($1, $2, $3, $4, $5, $6)
+                INSERT INTO notes (
+                    id, parent_note_id, folder_id, database_id, kind, title, icon, color,
+                    plain_text, doc_json, custom_props,
+                    event_type, event_date_raw, event_start_date, event_end_date, event_start_min, event_end_min,
+                    event_fields, linked_media_entry_id, recurrence, is_completed, is_pinned
+                )
+                VALUES (
+                    $1, $2, $3, $4, $5, $6, $7, $8,
+                    COALESCE($9, ''), $10, COALESCE($11, '{}'::jsonb),
+                    $12, $13, $14, $15, $16, $17,
+                    COALESCE($18, '{}'::jsonb), $19, $20, COALESCE($21, FALSE), COALESCE($22, FALSE)
+                )
                 ON CONFLICT (id) DO UPDATE SET
-                    title = COALESCE($7, notes.title),
-                    icon = COALESCE($5, notes.icon),
-                    is_pinned = COALESCE($8, notes.is_pinned),
+                    title = COALESCE($23, notes.title),
+                    folder_id = CASE WHEN $24::bool THEN $3 ELSE notes.folder_id END,
+                    database_id = COALESCE($4, notes.database_id),
+                    icon = COALESCE($7, notes.icon),
+                    color = COALESCE($8, notes.color),
+                    plain_text = COALESCE($9, notes.plain_text),
+                    doc_json = COALESCE($10, notes.doc_json),
+                    custom_props = CASE
+                        WHEN $11::jsonb IS NOT NULL THEN jsonb_strip_nulls(notes.custom_props || $11::jsonb)
+                        ELSE notes.custom_props
+                    END,
+                    event_type = COALESCE($12, notes.event_type),
+                    event_date_raw = CASE WHEN $25::bool THEN $13 ELSE notes.event_date_raw END,
+                    event_start_date = CASE WHEN $25::bool THEN $14 ELSE notes.event_start_date END,
+                    event_end_date = CASE WHEN $25::bool THEN $15 ELSE notes.event_end_date END,
+                    event_start_min = CASE WHEN $25::bool THEN $16 ELSE notes.event_start_min END,
+                    event_end_min = CASE WHEN $25::bool THEN $17 ELSE notes.event_end_min END,
+                    event_fields = CASE
+                        WHEN $18::jsonb IS NOT NULL THEN jsonb_strip_nulls(notes.event_fields || $18::jsonb)
+                        ELSE notes.event_fields
+                    END,
+                    linked_media_entry_id = COALESCE($19, notes.linked_media_entry_id),
+                    recurrence = CASE WHEN $26::bool THEN $20 ELSE notes.recurrence END,
+                    is_completed = COALESCE($21, notes.is_completed),
+                    is_pinned = COALESCE($22, notes.is_pinned),
                     version = notes.version + 1,
                     updated_at = now(),
                     deleted_at = NULL
@@ -685,12 +744,30 @@ async fn execute_entity_op(
             )
             .bind(op.entity_id)
             .bind(parent_note_id)
+            .bind(folder_id)
+            .bind(database_id)
             .bind(kind)
             .bind(title_opt.unwrap_or(""))
             .bind(icon_opt)
-            .bind(is_pinned_opt.unwrap_or(false))
-            .bind(title_opt)
+            .bind(color_opt)
+            .bind(plain_opt.as_deref())
+            .bind(&doc_json_opt)
+            .bind(&custom_props_opt)
+            .bind(event_type_opt)
+            .bind(event_date_raw)
+            .bind(parsed_date.as_ref().map(|p| p.d))
+            .bind(parsed_date.as_ref().and_then(|p| p.df))
+            .bind(parsed_date.as_ref().and_then(|p| p.h))
+            .bind(parsed_date.as_ref().and_then(|p| p.hf))
+            .bind(&event_fields_opt)
+            .bind(linked_media_id)
+            .bind(&recurrence_opt)
+            .bind(is_completed_opt)
             .bind(is_pinned_opt)
+            .bind(title_opt)
+            .bind(has_folder_key)
+            .bind(has_ev_date)
+            .bind(has_rec)
             .fetch_one(&mut **tx)
             .await
             .map_err(|e| e.to_string())?;
@@ -1070,6 +1147,202 @@ async fn execute_entity_op(
 
             Ok(OpOutcome::Applied {
                 server_version: 1,
+                event_action: "upsert",
+                event_payload: payload.clone(),
+            })
+        }
+        ("note_folder", "upsert") => {
+            let name = payload
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("Sem nome");
+            let style = payload
+                .get("style")
+                .and_then(Value::as_str)
+                .unwrap_or("caderno");
+            let color = payload
+                .get("color")
+                .and_then(Value::as_str)
+                .unwrap_or("azul");
+            let parent_id = payload
+                .get("parent_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            let cover_node_id = payload
+                .get("cover_node_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            let show_label = payload
+                .get("show_label")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let sort_order = payload
+                .get("sort_order")
+                .and_then(Value::as_i64)
+                .unwrap_or(0) as i32;
+
+            let ver: i64 = sqlx::query_scalar(
+                r#"
+                INSERT INTO note_folders (id, parent_id, name, style, color, cover_node_id, show_label, sort_order)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                ON CONFLICT (id) DO UPDATE SET
+                    parent_id = EXCLUDED.parent_id,
+                    name = EXCLUDED.name,
+                    style = EXCLUDED.style,
+                    color = EXCLUDED.color,
+                    cover_node_id = EXCLUDED.cover_node_id,
+                    show_label = EXCLUDED.show_label,
+                    sort_order = EXCLUDED.sort_order,
+                    version = note_folders.version + 1,
+                    updated_at = now(),
+                    deleted_at = NULL
+                RETURNING version
+                "#,
+            )
+            .bind(op.entity_id)
+            .bind(parent_id)
+            .bind(name)
+            .bind(style)
+            .bind(color)
+            .bind(cover_node_id)
+            .bind(show_label)
+            .bind(sort_order)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+            Ok(OpOutcome::Applied {
+                server_version: ver,
+                event_action: "upsert",
+                event_payload: payload.clone(),
+            })
+        }
+        ("note_folder", "delete") => {
+            let ver: Option<i64> = sqlx::query_scalar(
+                "UPDATE note_folders SET deleted_at = now(), version = version + 1, updated_at = now() WHERE id = $1 RETURNING version",
+            )
+            .bind(op.entity_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(OpOutcome::Applied {
+                server_version: ver.unwrap_or(1),
+                event_action: "delete",
+                event_payload: json!({ "id": op.entity_id, "deleted": true }),
+            })
+        }
+        ("note_database", "upsert") => {
+            let name = payload.get("name").and_then(Value::as_str).unwrap_or("");
+            let color = payload.get("color").and_then(Value::as_str).unwrap_or("azul");
+            let default_view = payload
+                .get("default_view")
+                .and_then(Value::as_str)
+                .unwrap_or("tabela");
+            let owner_note_id = payload
+                .get("owner_note_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            let calendar_visible = payload
+                .get("calendar_visible")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let columns = payload
+                .get("columns")
+                .cloned()
+                .unwrap_or_else(|| json!([]));
+            let has_date = compute_has_date_column(&columns);
+            let filters = payload.get("filters").cloned().unwrap_or_else(|| json!([]));
+            let calculations = payload
+                .get("calculations")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+
+            let ver: i64 = sqlx::query_scalar(
+                r#"
+                INSERT INTO note_databases (
+                    id, owner_note_id, name, color, default_view,
+                    calendar_visible, has_date_column, columns, filters, calculations
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                ON CONFLICT (id) DO UPDATE SET
+                    owner_note_id = COALESCE($2, note_databases.owner_note_id),
+                    name = EXCLUDED.name,
+                    color = EXCLUDED.color,
+                    default_view = EXCLUDED.default_view,
+                    calendar_visible = EXCLUDED.calendar_visible,
+                    has_date_column = EXCLUDED.has_date_column,
+                    columns = EXCLUDED.columns,
+                    filters = EXCLUDED.filters,
+                    calculations = EXCLUDED.calculations,
+                    version = note_databases.version + 1,
+                    updated_at = now(),
+                    deleted_at = NULL
+                RETURNING version
+                "#,
+            )
+            .bind(op.entity_id)
+            .bind(owner_note_id)
+            .bind(name)
+            .bind(color)
+            .bind(default_view)
+            .bind(calendar_visible)
+            .bind(has_date)
+            .bind(&columns)
+            .bind(&filters)
+            .bind(&calculations)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+            Ok(OpOutcome::Applied {
+                server_version: ver,
+                event_action: "upsert",
+                event_payload: payload.clone(),
+            })
+        }
+        ("note_database", "delete") => {
+            let ver: Option<i64> = sqlx::query_scalar(
+                "UPDATE note_databases SET deleted_at = now(), version = version + 1, updated_at = now() WHERE id = $1 RETURNING version",
+            )
+            .bind(op.entity_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(OpOutcome::Applied {
+                server_version: ver.unwrap_or(1),
+                event_action: "delete",
+                event_payload: json!({ "id": op.entity_id, "deleted": true }),
+            })
+        }
+        ("calendar_setting", "upsert") => {
+            let key = payload
+                .get("calendar_key")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "calendar_key ausente em calendar_setting".to_string())?;
+            let enabled = payload.get("enabled").and_then(Value::as_bool);
+            let color = payload.get("color").and_then(Value::as_str);
+
+            let ver: i64 = sqlx::query_scalar(
+                r#"
+                INSERT INTO calendar_settings (calendar_key, enabled, color)
+                VALUES ($1, COALESCE($2, TRUE), COALESCE($3, 'coral'))
+                ON CONFLICT (calendar_key) DO UPDATE SET
+                    enabled = COALESCE($2, calendar_settings.enabled),
+                    color = COALESCE($3, calendar_settings.color),
+                    version = calendar_settings.version + 1,
+                    updated_at = now()
+                RETURNING version
+                "#,
+            )
+            .bind(key)
+            .bind(enabled)
+            .bind(color)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+            Ok(OpOutcome::Applied {
+                server_version: ver,
                 event_action: "upsert",
                 event_payload: payload.clone(),
             })

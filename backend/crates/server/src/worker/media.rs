@@ -181,6 +181,25 @@ pub async fn handle_process_media(state: &AppState, payload: &Value) -> Result<(
         .map_err(|e| format!("Falha no spawn_blocking media: {e}"))??
     };
 
+    // Se extraiu GPS e ainda não tem location_name, verifica cache local `geo:{lat:.3},{lng:.3}`
+    // inline para eliminar centenas de jobs redundantes durante upload em rajada de álbuns de viagem!
+    if inherited_location.is_none() {
+        if let (Some(lat), Some(lng)) = (meta.gps_lat, meta.gps_lng) {
+            let cache_key = format!("geo:{lat:.3},{lng:.3}");
+            if let Ok(Some(val)) = sqlx::query_scalar::<_, Value>(
+                "SELECT payload FROM catalog_cache WHERE cache_key = $1 AND expires_at > now()",
+            )
+            .bind(&cache_key)
+            .fetch_optional(&state.pool)
+            .await
+            {
+                if let Some(loc) = val.get("location_name").and_then(Value::as_str) {
+                    inherited_location = Some(loc.to_string());
+                }
+            }
+        }
+    }
+
     let mut tx = state.pool.begin().await.map_err(|e| e.to_string())?;
     let new_version: i64 = sqlx::query_scalar(
         r#"
@@ -888,8 +907,89 @@ pub(crate) fn compute_thumbhash_base64(img: &DynamicImage) -> String {
     BASE64.encode(hash_bytes)
 }
 
-/// Grava imagem como PPM bruto (`P6`) em `/tmp` (RAM — zero compressão zlib PNG!),
-/// converte com `cwebp -m 4` em `/tmp`, move atomicamente para `dest` e retorna tamanho em bytes.
+/// Renderiza sob demanda uma página específica (`page_num`, 1-based) de um PDF em WebP
+/// otimizado (`thumbnails/{prefix}/{blake3}/page_{page_num}.webp`) via `/tmp` (RAM),
+/// indo direto de `pdftoppm` (PPM bruto sem compressão zlib) -> `cwebp -m 1` (zero decode em Rust).
+pub(crate) fn render_pdf_page_webp(
+    pdf_path: &Path,
+    dest_webp: &Path,
+    page_num: i32,
+) -> Result<i64, String> {
+    let tmp = TempDirGuard::new("pdfpg")?;
+    let page_s = page_num.to_string();
+    let prefix_out = tmp.path.join("pg");
+
+    let status = Command::new("pdftoppm")
+        .args([
+            "-f",
+            &page_s,
+            "-l",
+            &page_s,
+            "-r",
+            "130",
+            "-scale-to",
+            "1600",
+            "-singlefile",
+        ])
+        .arg(pdf_path)
+        .arg(&prefix_out)
+        .status()
+        .map_err(|e| format!("pdftoppm indisponível: {e}"))?;
+
+    let rendered_ppm = PathBuf::from(format!("{}.ppm", prefix_out.display()));
+    let rendered_pgm = PathBuf::from(format!("{}.pgm", prefix_out.display()));
+    let rendered_input = if rendered_ppm.is_file() {
+        rendered_ppm
+    } else if rendered_pgm.is_file() {
+        rendered_pgm
+    } else {
+        return Err(format!(
+            "Falha ao renderizar página {page_num} do PDF (status={status})"
+        ));
+    };
+    if !status.success() {
+        return Err(format!("Falha ao renderizar página {page_num} do PDF"));
+    }
+
+    if let Some(parent) = dest_webp.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+
+    let unique = Uuid::now_v7();
+    let tmp_webp = tmp.path.join(format!("{unique}.webp"));
+    let cwebp_ok = Command::new("cwebp")
+        .args(["-quiet", "-m", "1", "-q", "84"])
+        .arg(&rendered_input)
+        .arg("-o")
+        .arg(&tmp_webp)
+        .status()
+        .map(|s| s.success() && tmp_webp.is_file())
+        .unwrap_or(false);
+
+    if cwebp_ok {
+        let final_bytes = std::fs::read(&tmp_webp).map_err(|e| e.to_string())?;
+        let size_bytes = final_bytes.len() as i64;
+        let dest_tmp = dest_webp.with_extension(format!("{unique}.tmp"));
+        std::fs::write(&dest_tmp, &final_bytes).map_err(|e| e.to_string())?;
+        std::fs::rename(&dest_tmp, dest_webp).map_err(|e| {
+            let _ = std::fs::remove_file(&dest_tmp);
+            e.to_string()
+        })?;
+        return Ok(size_bytes);
+    }
+
+    // Fallback seguro caso cwebp não esteja presente
+    let mut reader = ImageReader::open(&rendered_input)
+        .map_err(|e| e.to_string())?
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?;
+    reader.limits(image_decode_limits());
+    let img = reader.decode().map_err(|e| e.to_string())?;
+    save_lossy_webp_via_tmpfs(&img, dest_webp, &tmp.path, 84)
+}
+
+/// Grava imagem como PPM bruto (`P6`) em `/tmp` (RAM — zero compressão zlib PNG e zero-copy em RGB8!),
+/// converte com `cwebp -m 1` em `/tmp`, move atomicamente para `dest` e retorna tamanho em bytes.
 pub(crate) fn save_lossy_webp_via_tmpfs(
     img: &DynamicImage,
     dest: &Path,
@@ -900,15 +1000,21 @@ pub(crate) fn save_lossy_webp_via_tmpfs(
     let tmp_ppm = tmp_dir.join(format!("{unique}.ppm"));
     let tmp_webp = tmp_dir.join(format!("{unique}.webp"));
 
-    let rgb = img.to_rgb8();
+    // Evita clonar 8+ MiB quando a imagem já está decodificada como RGB8 (caso padrão de JPEGs)
     {
         let mut f = File::create(&tmp_ppm).map_err(|e| e.to_string())?;
-        write!(f, "P6\n{} {}\n255\n", rgb.width(), rgb.height()).map_err(|e| e.to_string())?;
-        f.write_all(rgb.as_raw()).map_err(|e| e.to_string())?;
+        if let Some(rgb) = img.as_rgb8() {
+            write!(f, "P6\n{} {}\n255\n", rgb.width(), rgb.height()).map_err(|e| e.to_string())?;
+            f.write_all(rgb.as_raw()).map_err(|e| e.to_string())?;
+        } else {
+            let rgb = img.to_rgb8();
+            write!(f, "P6\n{} {}\n255\n", rgb.width(), rgb.height()).map_err(|e| e.to_string())?;
+            f.write_all(rgb.as_raw()).map_err(|e| e.to_string())?;
+        }
     }
 
     let cwebp_ok = Command::new("cwebp")
-        .args(["-quiet", "-m", "4", "-q", &quality.to_string()])
+        .args(["-quiet", "-m", "1", "-q", &quality.to_string()])
         .arg(&tmp_ppm)
         .arg("-o")
         .arg(&tmp_webp)

@@ -178,9 +178,56 @@ Executada em `2026-12-28T22:59:36Z` sobre stack limpa (**10.122 nós + 200 notas
 
 ---
 
-## 4. Conclusão
+## 4. Bateria Intensiva v0.6 — PersonalDrive Completo + Rajada Real de 1,00 GiB de Fotos
 
-O sistema atingiu **eficiência de nível produção** respeitando rigorosamente o orçamento de um notebook Debian pessoal 24/7:
-- **62,45 MiB em idle** (apenas **1,74 MiB** no binário Rust) e **229,4 MiB** após ingerir 10k+ arquivos, fotos 4K, PDF de 50 páginas, vídeo MP4 e 50 MB binário.
+Com a chegada da arquitetura **v0.6 PersonalDrive** (`Migration 0005`: Anotações v2 com Cadernos/Fichários/Divisórias, Notas Rápidas, Lousas vetoriais, Bases/Tabelas estilo Notion com agregações, Calendário Unificado com projeção zero-duplicação + recorrências + viagens + aniversários + feriados BR + NLP PT-BR, relações cruzadas bidirecionais Calendário ↔ Entretenimento, Estante Infinita 1-based, páginas PDF sob demanda e Sync Offline v2), executamos uma **nova bateria de 11 suites intensivas** ([run_benchmarks_v6.py](file:///c:/Users/breno/Projects/cloud_storage/benchmarks/run_benchmarks_v6.py)) sobre a árvore completa de **10.122 nós + 200 notas**, simulando uso cotidiano multi-dispositivo e uma **rajada esporádica real de 1,00 GiB de fotos 12 MP** (206 JPEGs `4000×3000` de ~5,0 MB cada, 190 únicas + 16 duplicadas) via 6 streams paralelos `tusd` com tráfego cotidiano simultâneo.
+
+### 4.1 Problemas e Gargalos Descobertos & Corrigidos durante a Bateria v0.6
+
+| # | Descoberta em Teste Real | Impacto Antes | Correção Aplicada (v0.6.1 → v0.6.2) | Ganho Medido |
+| :---: | :--- | :--- | :--- | :---: |
+| 1 | `ensure_default_agenda_database` em `calendar.rs` aceitava qualquer tabela com coluna `data` | Criar compromisso avulso no Calendário inseria na tabela `Carros` do usuário em vez de criar `Agenda` | Restringido para buscar apenas tabela `Agenda` ou tabela com coluna `tipo='evento'`, criando `Agenda` automaticamente caso não exista | 100% isolado (verificado na Suite 0) |
+| 2 | `render_pdf_page_webp` em `worker/media.rs` fazia `pdftoppm -png` → decode PNG em Rust → resize → PPM → `cwebp -m 2` | Ciclo redundante de compressão/descompressão zlib + alocação de imagem em RAM | Pipeline direto `pdftoppm -r 130 -scale-to 1600` (PPM bruto em `/tmp` RAM) → `cwebp -m 1` | Frio **97–128 ms** · Cache **1,56–2,65 ms** |
+| 3 | Subqueries correlacionadas `SELECT COUNT(*)` por linha em `GET /note-folders`, `/databases` e `/calendar/calendars` | Com 252 pastas de notas, executava **504 subqueries por request** (`10,6–14,8 ms`), travando o PostgreSQL em 150% CPU na carga sustentada (`p95 = 47,70 ms`, `277,2 req/s`) | Reescrito para agregação única `WITH ... GROUP BY` + `LEFT JOIN` ($O(F^2) \to O(F)$) | `note-folders`: **10,6→4,0 ms** · Suite 10: **+23,6% req/s** (`342,6 req/s`) e **`p95` -55,8%** (`47,70 → 21,08 ms`) |
+
+### 4.2 Resultados Conclusivos — 11 Suites v0.6.2 (Stack Receptor Debian + Cliente 256 MB)
+
+| Suite / Cenário | Threshold Alvo (v0.6) | Resultado Medido (p50 / p95 / p99 ou throughput) | Status |
+| :--- | :---: | :---: | :---: |
+| **Suite 0 — Contrato Funcional & Relações v0.6** (Cadernos, Lousa, Promote, Bases + Agregações, Projeção `Carros`→Calendário, Sino↔Calendário, Filme↔Entretenimento bidirecional, Viagem, Aniversário, Recorrência/Checklist, NLP PT-BR) | 100% determinístico | **100% aprovado** (`0` falhas, `Agenda` + `Carros` isoladas) | ✅ |
+| **Suite 1 — Árvore Profunda (10.020 itens)** `GET /nodes?limit=200` | p50 ≤ 15 · p95 ≤ 35 ms | **3,15–4,21 ms / 5,09–6,26 ms / 5,62–8,26 ms** | ✅ |
+| **Suite 1 — Estatísticas Recursivas** `GET /nodes/{10k}/stats` | p95 ≤ 25 ms | **7,59–9,06 ms / 9,98–10,42 ms** | ✅ |
+| **Suite 2 — Busca Global PT-BR (6 entidades + acentos + prefixo 2 chars)** | p50 ≤ 20 · p95 ≤ 60 ms | **3,37–3,86 ms / 25,09–25,16 ms** (todos os 8 termos com hits exatos) | ✅ |
+| **Suite 3 — Calendário (500 eventos + recorrências → 176 ocorr./mês)** | p95 ≤ 20 ms | **4,16–4,24 ms / 5,28–5,72 ms** | ✅ |
+| **Suite 3 — Calendário Ano Inteiro (1.785 ocorrências expandidas)** | p95 ≤ 40 ms | **10,53–12,17 ms / 13,53–15,13 ms** | ✅ |
+| **Suite 3 — `/calendar/next` e `/calendar/pending` ("Ficou para trás")** | p95 ≤ 15 ms | `/next`: **3,13 / 4,46 ms** · `/pending`: **3,80–4,86 / 4,71–6,01 ms** | ✅ |
+| **Suite 4 — Tabela Notion (300 linhas + agregações `soma`/`cont`)** | p95 ≤ 20 ms | **3,72–3,73 ms / 4,87–5,12 ms** | ✅ |
+| **Suite 5 — Estante Infinita 1-based (200 obras: `pointers`, `window`, `reorder 30`)** | p95 ≤ 15 ms | `pointers`: **2,27–2,63 / 3,02–3,67 ms** · `window`: **3,91–4,20 / 5,90–6,78 ms** · `reorder 30`: **7,79 ms** | ✅ |
+| **Suite 6 — Sync Offline v2 (1.000 ops mistas + 8 writers c/ retries dup.)** | 0 perdidos · 0 quarentenas | **1.000 ops em 1,41–1,47 s** (`681–709 ops/s`) · 8 writers: **335 aplicadas, 105 duplicadas, 0 quarentenas falsas** | ✅ |
+| **Suite 7 — RAJADA REAL DE 1,00 GiB DE FOTOS (`206 × 5,0 MB` 12 MP via 6 streams `tusd`)** | ≥ 50 MB/s · 206/206 ready · 0 erros | **1.022,98 MiB enviados em 14,8–19,5 s** (**52,4–68,9 MB/s**; pico **96,8 MB/s** na R1) · **206/206 `ready`, 0 `failed`** (drenagem total 1 GB + WebP 320p/1080p + EXIF + ThumbHash em **67,2–82,8 s**) | ✅ |
+| **Suite 7 — Tráfego Cotidiano CONCORRENTE durante o upload/drenagem de 1 GB** (~1.000–1.185 requests simultâneas em 4 rotas) | 0 erros · p95 ≤ 50 ms | **0 erros** · Pasta 10k: **5,32–6,55 / 8,52–10,15 ms** · Calendário: **6,69–8,38 / 11,59–14,05 ms** · Busca PT-BR: **7,99–9,62 / 20,81–23,32 ms** · Galeria Keyset: **4,44–5,49 / 7,76–8,55 ms** | ✅ |
+| **Suite 8 — Galeria Keyset `O(1)` (`limit=60`) + 200 Thumbs + 40 Previews 1080p** | Keyset p95 ≤ 10 ms · Warm ≤ 10 ms | Galeria: **2,59–3,53 / 3,16–4,49 ms** · Warm Thumbs: **0,96–2,07 / 1,76–4,28 ms** · `304`: **0,91–1,86 ms** · Previews 1080p: **12,1–12,7 / 15,4–17,8 ms** | ✅ |
+| **Suite 9 — PDF 20 págs. (página sob demanda frio vs cache) + Stream 96 MB (`Range 206`)** | PDF frio ≤ 500 ms · warm ≤ 5 ms · Stream ≥ 75 MB/s | PDF frio: **97,2–127,8 ms** (p95 **121–139 ms**) · PDF warm: **1,56–2,65 ms** · `Range 206` 1 MB: **13,3–13,4 / 18,2–18,5 ms** · Download 96 MB: **94,5–104,7 MB/s** | ✅ |
+| **Suite 10 — Carga Cotidiana Sustentada 30 s (4 clientes simultâneos sem pausa, 7 endpoints)** | 0 erros · p95 ≤ 35 ms | **10.283 requests em 30,01 s (`342,6 req/s`)** · **0 erros** · **p50 `9,47 ms` / p95 `21,08 ms` / p99 `32,21 ms`** | ✅ |
+| **Higiene de Armazenamento pós-1,12 GiB ingeridos** | 0 órfãos | **0 arquivos órfãos** (`.tmp`/`.part`/`.info`/`.ppm`/`.pgm`/`.png`), **0 sobras em `/uploads`**, 389 previews/thumbs/páginas PDF = apenas **34,05 MiB** (redução de **97%** frente aos 1.119 MiB originais!) | ✅ |
+
+### 4.3 Telemetria Real de Memória e CPU sob Carga Extrema (`docker stats` a cada 3 s)
+
+| Container | Idle (com 10k nós) | Pico durante Rajada 1 GB + Carga Sustentada | Pós-Carga (1,12 GiB persistidos) | Limite Hard Docker | Status |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `cloud_api` (Rust v0.6.2) | **2,59 MiB** | **398,3 MiB** (`195%` / 2,0 vCPU durante 12 MP WebP) | **152,9 MiB** (`14,9%`) | `1.024 MiB` | ✅ |
+| `cloud_postgres` (PG 16) | **67,24 MiB** | **174,4 MiB** (`151%` / 1,5 vCPU a 343 req/s) | **174,4 MiB** (`34,1%`) | `512 MiB` | ✅ |
+| `cloud_caddy` | **13,22 MiB** | **27,27 MiB** (`49%` / 0,5 vCPU) | **17,20 MiB** (`13,4%`) | `128 MiB` | ✅ |
+| `cloud_tusd` | **8,07 MiB** | **20,90 MiB** (`71%` / 1,0 vCPU a 69–97 MB/s) | **17,07 MiB** (`6,7%`) | `256 MiB` | ✅ |
+| **Total Servidor** | **91,12 MiB** | **620,87 MiB** (*32% do orçamento*) | **361,57 MiB** (*19% do orçamento*) | **1.920 MiB** | ✅ |
+| `cloud_bench_client` | **0,48 MiB** | **136,8 MiB** (`53,4%` do teto de 256 MB) | **5,02 MiB** | `256 MiB` | ✅ |
+
+---
+
+## 5. Conclusão
+
+O sistema atingiu **eficiência de nível produção** na versão completa **PersonalDrive v0.6** respeitando rigorosamente o orçamento de um notebook Debian pessoal 24/7:
+- **91,1 MiB em idle** (apenas **2,59 MiB** no binário Rust) e **pico máximo de 620,9 MiB** mesmo absorvendo **1,00 GiB de fotos 12 MP em 6 streams simultâneos** enquanto respondia a **~1.185 requisições cotidianas** com **0 erros** e `p95` entre **8,5 ms e 23,3 ms**.
+- **342,6 req/s sustentados** em carga multi-dispositivo (`10.283` requests em 30 s, `p95 = 21,08 ms`, `0` erros) após eliminar as subqueries correlacionadas $O(F^2)$.
 - **0 eventos perdidos**, **0 quarentenas falsas**, **0 arquivos temporários órfãos**, **0 OOMKills** e **paridade 1:1 preservada** com o futuro SQLite offline do app Flutter (sem adicionar Redis, Meilisearch, Closure Table ou CAS complexo nos originais).
 

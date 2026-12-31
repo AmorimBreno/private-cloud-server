@@ -135,6 +135,8 @@ pub struct ShelfPointersResponse {
     pub total_items: usize,
     pub per_shelf: i32,
     pub total_shelves: usize,
+    pub first_shelf: usize,
+    pub last_shelf: usize,
     pub status_counts: ShelfStatusCounts,
     pub pointers: Vec<ShelfPointerItem>,
 }
@@ -153,7 +155,7 @@ pub struct ShelfWindowQuery {
     /// Janela explícita de ponteiro inicial até ponteiro final (`start_id`..=`end_id`).
     pub start_id: Option<Uuid>,
     pub end_id: Option<Uuid>,
-    /// Janela por número de prateleira (`shelf_start` até `shelf_end`, 0-based) resolvida via ponteiros!
+    /// Janela por número de prateleira (`shelf_start` até `shelf_end`, **1-based**: Estante 1..Estante final) resolvida via ponteiros!
     pub shelf_start: Option<usize>,
     pub shelf_end: Option<usize>,
     #[serde(default = "default_per_shelf")]
@@ -169,6 +171,8 @@ pub struct ShelfPagingMeta {
     pub has_prev: bool,
     pub has_next: bool,
     pub total_count: i64,
+    pub first_shelf: usize,
+    pub last_shelf: usize,
     pub shelf_start: Option<usize>,
     pub shelf_end: Option<usize>,
 }
@@ -631,7 +635,7 @@ pub async fn get_shelf_pointers(
                 total_pages: r.total_pages,
                 has_spine_image: r.has_spine_image,
                 position_index: idx,
-                shelf_index: idx / per_shelf_usize,
+                shelf_index: (idx / per_shelf_usize) + 1,
                 cursor: cur,
             }
         })
@@ -643,11 +647,14 @@ pub async fn get_shelf_pointers(
     } else {
         total_items.div_ceil(per_shelf_usize)
     };
+    let first_shelf = if total_shelves > 0 { 1 } else { 0 };
 
     Ok(Json(ShelfPointersResponse {
         total_items,
         per_shelf,
         total_shelves,
+        first_shelf,
+        last_shelf: total_shelves,
         status_counts: counts,
         pointers,
     }))
@@ -681,8 +688,18 @@ pub async fn get_shelf_window(
     .fetch_one(&state.pool)
     .await?;
 
+    let total_shelves = if total_count <= 0 {
+        0
+    } else {
+        (total_count as usize).div_ceil(per_shelf)
+    };
+    let first_shelf = if total_shelves > 0 { 1 } else { 0 };
+
     let (items, has_prev, has_next, resolved_shelf_start, resolved_shelf_end) =
-        if let (Some(s_start), Some(s_end)) = (q.shelf_start, q.shelf_end) {
+        if let (Some(raw_start), Some(raw_end)) = (q.shelf_start, q.shelf_end) {
+            // Estante 1 é o início absoluto (clamp defensivo se um cliente antigo enviar 0)
+            let s_start = raw_start.max(1);
+            let s_end = raw_end.max(1);
             if s_end < s_start {
                 return Err(AppError::BadRequest(
                     "shelf_end deve ser maior ou igual a shelf_start".to_string(),
@@ -690,7 +707,7 @@ pub async fn get_shelf_window(
             }
             let max_shelves = 20usize; // trava de segurança anti-payload gigante
             let clamped_end = s_end.min(s_start + max_shelves);
-            let start_pos = s_start * per_shelf;
+            let start_pos = (s_start - 1) * per_shelf;
             let want_count = ((clamped_end - s_start + 1) * per_shelf) as i64;
 
             // Resolve ponteiro âncora da prateleira inicial usando Index-Only Scan no índice keyset
@@ -854,7 +871,12 @@ pub async fn get_shelf_window(
             if hn {
                 rows.truncate(limit as usize);
             }
-            (rows, false, hn, Some(0), None)
+            let end_s = if rows.is_empty() {
+                None
+            } else {
+                Some(rows.len().div_ceil(per_shelf))
+            };
+            (rows, false, hn, if total_shelves > 0 { Some(1) } else { None }, end_s)
         };
 
     // Hidrata em 1 query só os volumes (capas/lombadas individuais) dos itens desta janela!
@@ -903,6 +925,8 @@ pub async fn get_shelf_window(
             has_prev,
             has_next,
             total_count,
+            first_shelf,
+            last_shelf: total_shelves,
             shelf_start: resolved_shelf_start,
             shelf_end: resolved_shelf_end,
         },

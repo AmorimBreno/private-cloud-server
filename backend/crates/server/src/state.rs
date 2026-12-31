@@ -19,6 +19,7 @@ const THUMB_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024; // 32 MiB (~1.500-2.500 t
 pub struct CachedDevice {
     pub user_id: Uuid,
     pub active: bool,
+    pub name: String,
     pub cached_at: Instant,
 }
 
@@ -51,7 +52,7 @@ impl AppState {
         let media_concurrency = config.media_worker_concurrency;
         let http_client = reqwest::Client::builder()
             .timeout(Duration::from_secs(25))
-            .user_agent("private-cloud-server/0.5.0 (personal-self-hosted)")
+            .user_agent("private-cloud-server/0.6.0 (personal-self-hosted)")
             .build()
             .expect("Falha ao inicializar cliente HTTP");
 
@@ -101,13 +102,31 @@ impl AppState {
         })
     }
 
-    pub async fn set_cached_device(&self, device_id: Uuid, user_id: Uuid, active: bool) {
+    pub async fn get_cached_device_name(&self, device_id: Uuid) -> Option<String> {
+        let guard = self.device_cache.read().await;
+        guard.get(&device_id).and_then(|entry| {
+            if entry.cached_at.elapsed() < DEVICE_CACHE_TTL && !entry.name.is_empty() {
+                Some(entry.name.clone())
+            } else {
+                None
+            }
+        })
+    }
+
+    pub async fn set_cached_device(
+        &self,
+        device_id: Uuid,
+        user_id: Uuid,
+        active: bool,
+        name: String,
+    ) {
         let mut guard = self.device_cache.write().await;
         guard.insert(
             device_id,
             CachedDevice {
                 user_id,
                 active,
+                name,
                 cached_at: Instant::now(),
             },
         );

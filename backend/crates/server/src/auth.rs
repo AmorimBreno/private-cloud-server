@@ -111,16 +111,21 @@ pub async fn is_device_active(state: &AppState, device_id: Uuid, user_id: Uuid) 
         return Ok(active);
     }
 
-    let active: Option<bool> = sqlx::query_scalar(
-        "SELECT revoked_at IS NULL FROM devices WHERE id = $1 AND user_id = $2",
+    let row: Option<(bool, String)> = sqlx::query_as(
+        "SELECT (revoked_at IS NULL), name FROM devices WHERE id = $1 AND user_id = $2",
     )
     .bind(device_id)
     .bind(user_id)
     .fetch_optional(&state.pool)
     .await?;
 
-    let is_active = active == Some(true);
-    state.set_cached_device(device_id, user_id, is_active).await;
+    let (is_active, name) = match row {
+        Some((act, nm)) => (act, nm),
+        None => (false, String::new()),
+    };
+    state
+        .set_cached_device(device_id, user_id, is_active, name)
+        .await;
     Ok(is_active)
 }
 

@@ -254,15 +254,23 @@ pub async fn get_storage_overview(
     )
     .fetch_one(&state.pool);
 
-    // 2. Contagem de Anotações + bytes aproximados de blocos textuais
-    let notes_stats_fut = sqlx::query_as::<_, (i64, i64)>(
+    // 2. Contagem de Anotações (notas, rápidas, cadernos, tabelas, eventos de calendário) + bytes textuais
+    let notes_stats_fut = sqlx::query_as::<_, (i64, i64, i64, i64, i64, i64)>(
         r#"
         SELECT
-            (SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL)::bigint,
+            (SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL AND database_id IS NULL)::bigint,
+            (SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL AND kind = 'quick')::bigint,
+            (SELECT COUNT(*) FROM note_folders WHERE deleted_at IS NULL)::bigint,
+            (SELECT COUNT(*) FROM note_databases WHERE deleted_at IS NULL)::bigint,
+            (SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL AND database_id IS NOT NULL AND event_start_date IS NOT NULL)::bigint,
             COALESCE((
                 SELECT SUM(octet_length(content::text))
                 FROM note_blocks
                 WHERE deleted_at IS NULL
+            ), 0)::bigint + COALESCE((
+                SELECT SUM(octet_length(doc_json::text))
+                FROM notes
+                WHERE deleted_at IS NULL AND doc_json IS NOT NULL
             ), 0)::bigint
         "#,
     )
@@ -314,7 +322,14 @@ pub async fn get_storage_overview(
     let (disk_total_bytes, disk_used_bytes, disk_free_bytes, catalog_bytes) =
         disk_res.unwrap_or((0, 0, 0, 0));
     let (file_bytes, file_count, folder_count, attach_bytes, attach_count) = nodes_res?;
-    let (note_count, note_text_bytes) = notes_res?;
+    let (
+        note_count,
+        quick_note_count,
+        note_folder_count,
+        database_count,
+        calendar_event_count,
+        note_text_bytes,
+    ) = notes_res?;
     let (total_titles, manga, anime, movie, series, book, game) = ent_counts_res?;
     let ent_linked_bytes = ent_linked_res?;
 
@@ -332,6 +347,10 @@ pub async fn get_storage_overview(
         notes: NotesStorageBreakdown {
             bytes: attach_bytes.saturating_add(note_text_bytes),
             note_count,
+            quick_note_count,
+            folder_count: note_folder_count,
+            database_count,
+            calendar_event_count,
             attachment_count: attach_count,
         },
         entertainment: EntertainmentStorageBreakdown {

@@ -169,6 +169,10 @@ pub struct FilesStorageBreakdown {
 pub struct NotesStorageBreakdown {
     pub bytes: i64,
     pub note_count: i64,
+    pub quick_note_count: i64,
+    pub folder_count: i64,
+    pub database_count: i64,
+    pub calendar_event_count: i64,
     pub attachment_count: i64,
 }
 

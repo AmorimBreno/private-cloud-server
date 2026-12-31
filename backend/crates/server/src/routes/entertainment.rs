@@ -100,6 +100,12 @@ pub struct MediaEntryDto {
     pub spine_thumbhash: Option<String>,
     pub spine_source: String,
     pub spine_style: Value,
+    pub spine_height_ratio: Option<f32>,
+    pub spine_thickness: Option<Value>,
+    pub volume_colors: Vec<String>,
+    pub backdrop_layers: Value,
+    pub finished_at: Option<NaiveDate>,
+    pub volume_bookmarks: Value,
     pub anilist_id: Option<i64>,
     pub mangadex_id: Option<String>,
     pub physical_dimensions: Value,
@@ -189,7 +195,13 @@ pub struct CreateMediaEntryRequest {
     pub cover_url: Option<String>,
     pub backdrop_url: Option<String>,
     pub spine_style: Option<Value>,
+    pub spine_height_ratio: Option<f32>,
+    pub spine_thickness: Option<Value>,
+    #[serde(default)]
+    pub volume_colors: Vec<String>,
     pub notify_releases: Option<bool>,
+    pub next_release_at: Option<DateTime<Utc>>,
+    pub next_release_label: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -208,6 +220,16 @@ pub struct PatchMediaProgressRequest {
     pub pinned_order: PatchField<i32>,
     pub notify_releases: Option<bool>,
     pub spine_style: Option<Value>,
+    pub spine_height_ratio: Option<f32>,
+    pub spine_thickness: Option<Value>,
+    pub volume_colors: Option<Vec<String>>,
+    pub volume_bookmarks: Option<Value>,
+    #[serde(default)]
+    pub finished_at: PatchField<NaiveDate>,
+    #[serde(default)]
+    pub next_release_at: PatchField<DateTime<Utc>>,
+    #[serde(default)]
+    pub next_release_label: PatchField<String>,
     #[serde(default)]
     pub shelf_order: PatchField<i32>,
 }
@@ -223,9 +245,27 @@ pub struct AdvanceProgressRequest {
     pub delta_pages: Option<i32>,
     /// Para mangás: incremento em volume.
     pub delta_volumes: Option<i32>,
+    /// Para filmes: incremento em minutos (`o.em.min`, default +10 se `kind == 'movie'`).
+    pub delta_minutes: Option<i32>,
     /// Marca a obra como concluída (`completed`) imediatamente (botão `✓ Terminei`).
     #[serde(default)]
     pub mark_completed: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReorderEntriesRequest {
+    pub ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ToggleNotifyRequest {
+    pub notify_releases: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EntertainmentCalendarQuery {
+    /// Mês no formato `YYYY-MM` (opcional; padrão = mês atual UTC).
+    pub month: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -329,6 +369,7 @@ pub(crate) const ENTRY_SELECT_COLS: &str = r#"
     current_season, current_progress, current_volume, current_page, progress_unit,
     episode_runtime_min, cover_rel_path, cover_thumbhash, backdrop_rel_path, backdrop_thumbhash,
     spine_rel_path, spine_thumbhash, spine_source, spine_style,
+    spine_height_ratio, spine_thickness, volume_colors, backdrop_layers, finished_at, volume_bookmarks,
     anilist_id, mangadex_id, physical_dimensions,
     watch_providers, cast_members, similar_items,
     notify_releases, next_release_at, next_release_label, shelf_order,
@@ -1217,14 +1258,16 @@ pub async fn create_entry(
             release_year, external_rating, genres, authors, studio, publisher, isbn,
             user_status, total_seasons, total_episodes, total_chapters, total_volumes, total_pages,
             current_volume, current_page, progress_unit, episode_runtime_min,
-            spine_style, notify_releases
+            spine_style, spine_height_ratio, spine_thickness, volume_colors,
+            notify_releases, next_release_at, next_release_label
         )
         VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8,
             $9, $10, $11, $12, $13, $14, $15,
             $16, $17, $18, $19, $20, $21,
             $22, $23, $24, $25,
-            $26, $27
+            $26, $27, $28, $29,
+            $30, $31, $32
         )
         RETURNING {ENTRY_SELECT_COLS}
         "#
@@ -1257,7 +1300,12 @@ pub async fn create_entry(
         .bind(&progress_unit)
         .bind(req.episode_runtime_min)
         .bind(&spine_style)
+        .bind(req.spine_height_ratio)
+        .bind(&req.spine_thickness)
+        .bind(&req.volume_colors)
         .bind(req.notify_releases.unwrap_or(false))
+        .bind(req.next_release_at)
+        .bind(req.next_release_label.as_deref())
         .fetch_one(&mut *tx)
         .await?;
 
@@ -1314,6 +1362,21 @@ pub async fn patch_entry(
         PatchField::Null => (true, None),
         PatchField::Value(v) => (true, Some(v)),
     };
+    let (upd_finished, next_finished) = match req.finished_at {
+        PatchField::Absent => (false, None),
+        PatchField::Null => (true, None),
+        PatchField::Value(v) => (true, Some(v)),
+    };
+    let (upd_next_rel, next_rel_at) = match req.next_release_at {
+        PatchField::Absent => (false, None),
+        PatchField::Null => (true, None),
+        PatchField::Value(v) => (true, Some(v)),
+    };
+    let (upd_next_lbl, next_rel_lbl) = match req.next_release_label {
+        PatchField::Absent => (false, None),
+        PatchField::Null => (true, None),
+        PatchField::Value(v) => (true, Some(v)),
+    };
 
     let mut tx = state.pool.begin().await?;
     let sql = format!(
@@ -1333,6 +1396,21 @@ pub async fn patch_entry(
             notify_releases = COALESCE($14, notify_releases),
             spine_style = COALESCE($15, spine_style),
             shelf_order = CASE WHEN $16::bool THEN $17 ELSE shelf_order END,
+            spine_height_ratio = COALESCE($18, spine_height_ratio),
+            spine_thickness = COALESCE($19, spine_thickness),
+            volume_colors = COALESCE($20, volume_colors),
+            volume_bookmarks = CASE
+                WHEN $21::jsonb IS NOT NULL THEN volume_bookmarks || $21::jsonb
+                ELSE volume_bookmarks
+            END,
+            finished_at = CASE
+                WHEN $22::bool THEN $23
+                WHEN $3 = 'completed' AND finished_at IS NULL THEN CURRENT_DATE
+                WHEN $3 IS NOT NULL AND $3 <> 'completed' THEN NULL
+                ELSE finished_at
+            END,
+            next_release_at = CASE WHEN $24::bool THEN $25 ELSE next_release_at END,
+            next_release_label = CASE WHEN $26::bool THEN $27 ELSE next_release_label END,
             last_opened_at = now(),
             version = version + 1,
             updated_at = now()
@@ -1359,6 +1437,16 @@ pub async fn patch_entry(
         .bind(&req.spine_style)
         .bind(upd_sorder)
         .bind(next_sorder)
+        .bind(req.spine_height_ratio)
+        .bind(&req.spine_thickness)
+        .bind(&req.volume_colors)
+        .bind(&req.volume_bookmarks)
+        .bind(upd_finished)
+        .bind(next_finished)
+        .bind(upd_next_rel)
+        .bind(next_rel_at)
+        .bind(upd_next_lbl)
+        .bind(next_rel_lbl)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| AppError::NotFound("Obra não encontrada".to_string()))?;
@@ -1548,7 +1636,8 @@ pub async fn advance_progress(
             r#"
             UPDATE media_entries
             SET user_status = 'completed',
-                current_progress = COALESCE(total_episodes, total_chapters, current_progress),
+                finished_at = COALESCE(finished_at, CURRENT_DATE),
+                current_progress = COALESCE(total_episodes, total_chapters, episode_runtime_min, current_progress),
                 current_page = COALESCE(total_pages, current_page),
                 current_volume = COALESCE(total_volumes, current_volume),
                 last_opened_at = now(),
@@ -1562,10 +1651,63 @@ pub async fn advance_progress(
             .bind(entry_id)
             .fetch_one(&mut *tx)
             .await?
+    } else if entry.kind == "movie" {
+        let next_min = (entry.current_progress + req.delta_minutes.unwrap_or(10)).max(0);
+        let done = entry
+            .episode_runtime_min
+            .is_some_and(|dur| dur > 0 && next_min >= dur);
+        let next_status = if done {
+            "completed"
+        } else if entry.user_status == "plan_to_watch" {
+            "watching"
+        } else {
+            entry.user_status.as_str()
+        };
+        let sql = format!(
+            r#"
+            UPDATE media_entries
+            SET current_progress = $2,
+                user_status = $3,
+                finished_at = CASE WHEN $3 = 'completed' THEN COALESCE(finished_at, CURRENT_DATE) ELSE NULL END,
+                last_opened_at = now(),
+                version = version + 1,
+                updated_at = now()
+            WHERE id = $1
+            RETURNING {ENTRY_SELECT_COLS}
+            "#
+        );
+        sqlx::query_as::<_, MediaEntryDto>(&sql)
+            .bind(entry_id)
+            .bind(next_min)
+            .bind(next_status)
+            .fetch_one(&mut *tx)
+            .await?
     } else if matches!(entry.kind.as_str(), "book" | "manga") {
-        let next_page = (entry.current_page + req.delta_pages.unwrap_or(1)).max(0);
-        let next_vol = (entry.current_volume + req.delta_volumes.unwrap_or(0)).max(1);
-        let completed_by_page = entry.total_pages.is_some_and(|tp| tp > 0 && next_page >= tp);
+        let mut bookmarks = entry.volume_bookmarks.clone();
+        let vol_delta = req.delta_volumes.unwrap_or(0);
+        let (next_vol, next_page) = if vol_delta != 0 {
+            // Salva página atual do volume antes de trocar (paridade `o.lembra`)
+            if let Some(m) = bookmarks.as_object_mut() {
+                m.insert(entry.current_volume.to_string(), json!(entry.current_page));
+            }
+            let nv = (entry.current_volume + vol_delta).max(1);
+            let saved_p = bookmarks
+                .get(nv.to_string())
+                .and_then(Value::as_i64)
+                .unwrap_or(0) as i32;
+            (nv, saved_p)
+        } else {
+            let np = (entry.current_page + req.delta_pages.unwrap_or(1)).max(0);
+            if entry.total_pages.is_some_and(|tp| tp > 0 && np >= tp)
+                && entry.total_volumes.is_some_and(|tv| entry.current_volume < tv)
+            {
+                (entry.current_volume + 1, 0)
+            } else {
+                (entry.current_volume, np)
+            }
+        };
+        let completed_by_page = entry.total_pages.is_some_and(|tp| tp > 0 && next_page >= tp)
+            && entry.total_volumes.is_none_or(|tv| next_vol >= tv);
         let next_status = if completed_by_page {
             "completed"
         } else if entry.user_status == "plan_to_watch" {
@@ -1581,6 +1723,8 @@ pub async fn advance_progress(
                 current_volume = $3,
                 current_progress = CASE WHEN progress_unit = 'pag' THEN $2 ELSE current_progress END,
                 user_status = $4,
+                volume_bookmarks = $5,
+                finished_at = CASE WHEN $4 = 'completed' THEN COALESCE(finished_at, CURRENT_DATE) ELSE NULL END,
                 last_opened_at = now(),
                 version = version + 1,
                 updated_at = now()
@@ -1593,6 +1737,7 @@ pub async fn advance_progress(
             .bind(next_page)
             .bind(next_vol)
             .bind(next_status)
+            .bind(&bookmarks)
             .fetch_one(&mut *tx)
             .await?
     } else {
@@ -2131,4 +2276,173 @@ pub async fn delete_shelf_decoration(
 
     tx.commit().await?;
     Ok(Json(json!({ "deleted_id": deco_id, "sync_seq": seq })))
+}
+
+/// Reordenação manual de obras na estante (`L.ordena(ids)`) em 1 única transação.
+pub async fn reorder_entries(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(req): Json<ReorderEntriesRequest>,
+) -> AppResult<Json<Value>> {
+    if req.ids.is_empty() || req.ids.len() > 500 {
+        return Err(AppError::BadRequest(
+            "Envie entre 1 e 500 IDs para reordenação".to_string(),
+        ));
+    }
+
+    let mut tx = state.pool.begin().await?;
+    for (idx, eid) in req.ids.iter().enumerate() {
+        sqlx::query(
+            "UPDATE media_entries SET shelf_order = $2, version = version + 1, updated_at = now() WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(*eid)
+        .bind(idx as i32)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    let seq = append_sync_event(
+        &mut tx,
+        "media_entry",
+        req.ids[0],
+        "reorder",
+        SERVER_OP_SCHEMA_VERSION,
+        json!({ "ordered_ids": req.ids }),
+        Some(auth.device_id),
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(Json(json!({ "reordered": req.ids.len(), "sync_seq": seq })))
+}
+
+/// Toggle do sino de aviso de lançamento (`L.avisos.add/delete`):
+/// ao ligar, a obra (mesmo com status `suggestion`) passa a aparecer no Calendário -> Entretenimento!
+pub async fn toggle_notify_releases(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(entry_id): Path<Uuid>,
+    body: Option<Json<ToggleNotifyRequest>>,
+) -> AppResult<Json<Value>> {
+    let explicit = body.and_then(|b| b.0.notify_releases);
+    let mut tx = state.pool.begin().await?;
+
+    let row: Option<(bool, i64)> = sqlx::query_as(
+        r#"
+        UPDATE media_entries
+        SET notify_releases = COALESCE($2, NOT notify_releases),
+            version = version + 1,
+            updated_at = now()
+        WHERE id = $1 AND deleted_at IS NULL
+        RETURNING notify_releases, version
+        "#,
+    )
+    .bind(entry_id)
+    .bind(explicit)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some((notify, ver)) = row else {
+        return Err(AppError::NotFound("Obra não encontrada".to_string()));
+    };
+
+    append_sync_event(
+        &mut tx,
+        "media_entry",
+        entry_id,
+        "upsert",
+        SERVER_OP_SCHEMA_VERSION,
+        json!({ "id": entry_id, "notify_releases": notify, "version": ver }),
+        Some(auth.device_id),
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(Json(json!({
+        "entry_id": entry_id,
+        "notify_releases": notify,
+        "version": ver,
+    })))
+}
+
+/// Modal "Calendário de Lançamentos" dentro do Entretenimento:
+/// separa `my_releases` (obras seguidas/com sino ligado) e `also_releasing` (sugestões futuras sem sino).
+pub async fn get_entertainment_calendar(
+    State(state): State<AppState>,
+    _auth: AuthUser,
+    Query(q): Query<EntertainmentCalendarQuery>,
+) -> AppResult<Json<Value>> {
+    let today = Utc::now().date_naive();
+    let (year, month) = if let Some(ref m) = q.month {
+        let parts: Vec<&str> = m.split('-').collect();
+        if parts.len() == 2 {
+            (
+                parts[0].parse::<i32>().unwrap_or(2026),
+                parts[1].parse::<u32>().unwrap_or(1).clamp(1, 12),
+            )
+        } else {
+            (chrono::Datelike::year(&today), chrono::Datelike::month(&today))
+        }
+    } else {
+        (chrono::Datelike::year(&today), chrono::Datelike::month(&today))
+    };
+
+    let start = NaiveDate::from_ymd_opt(year, month, 1)
+        .ok_or_else(|| AppError::BadRequest("Mês inválido".to_string()))?;
+    let next_m = if month == 12 {
+        NaiveDate::from_ymd_opt(year + 1, 1, 1).expect("valid date")
+    } else {
+        NaiveDate::from_ymd_opt(year, month + 1, 1).expect("valid date")
+    };
+
+    let start_dt = start.and_hms_opt(0, 0, 0).expect("hms").and_utc();
+    let end_dt = next_m.and_hms_opt(0, 0, 0).expect("hms").and_utc();
+
+    #[derive(Debug, FromRow, Serialize)]
+    struct CalEntry {
+        id: Uuid,
+        kind: String,
+        title: String,
+        user_status: String,
+        notify_releases: bool,
+        next_release_at: DateTime<Utc>,
+        next_release_label: Option<String>,
+        watch_providers: Value,
+        cover_rel_path: Option<String>,
+        cover_thumbhash: Option<String>,
+    }
+
+    let rows = sqlx::query_as::<_, CalEntry>(
+        r#"
+        SELECT id, kind, title, user_status, notify_releases,
+               next_release_at, next_release_label, watch_providers,
+               cover_rel_path, cover_thumbhash
+        FROM media_entries
+        WHERE deleted_at IS NULL
+          AND user_status <> 'dropped'
+          AND next_release_at >= $1
+          AND next_release_at < $2
+        ORDER BY next_release_at ASC, title ASC
+        "#,
+    )
+    .bind(start_dt)
+    .bind(end_dt)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let mut my_releases = Vec::new();
+    let mut also_releasing = Vec::new();
+    for r in rows {
+        if r.user_status != "suggestion" || r.notify_releases {
+            my_releases.push(r);
+        } else {
+            also_releasing.push(r);
+        }
+    }
+
+    Ok(Json(json!({
+        "month": format!("{year:04}-{month:02}"),
+        "my_releases": my_releases,
+        "also_releasing": also_releasing,
+    })))
 }

@@ -132,7 +132,9 @@ pub async fn setup_owner(
     .await?;
     tx.commit().await?;
 
-    state.set_cached_device(device_id, user_id, true).await;
+    state
+        .set_cached_device(device_id, user_id, true, req.device_name.trim().to_string())
+        .await;
     let access_token = issue_access_token(user_id, device_id, &state.jwt_encoding_key)?;
 
     Ok(Json(AuthTokenResponse {
@@ -197,7 +199,9 @@ pub async fn login(
         ));
     }
 
-    state.set_cached_device(device_id, user_id, true).await;
+    state
+        .set_cached_device(device_id, user_id, true, req.device_name.trim().to_string())
+        .await;
     let access_token = issue_access_token(user_id, device_id, &state.jwt_encoding_key)?;
 
     Ok(Json(AuthTokenResponse {
@@ -217,7 +221,7 @@ pub async fn refresh(
     let incoming_hash = hash_refresh_token(req.refresh_token.trim());
     let (new_raw, new_hash) = generate_refresh_token();
 
-    let updated: Option<(Uuid, Uuid)> = sqlx::query_as(
+    let updated: Option<(Uuid, Uuid, String)> = sqlx::query_as(
         r#"
         UPDATE devices
         SET refresh_token_hash = $1,
@@ -225,7 +229,7 @@ pub async fn refresh(
             last_seen_at = now()
         WHERE refresh_token_hash = $3
           AND revoked_at IS NULL
-        RETURNING id, user_id
+        RETURNING id, user_id, name
         "#,
     )
     .bind(&new_hash)
@@ -234,10 +238,12 @@ pub async fn refresh(
     .fetch_optional(&state.pool)
     .await?;
 
-    let (device_id, user_id) = updated
+    let (device_id, user_id, device_name) = updated
         .ok_or_else(|| AppError::Unauthorized("Refresh token inválido ou revogado".to_string()))?;
 
-    state.set_cached_device(device_id, user_id, true).await;
+    state
+        .set_cached_device(device_id, user_id, true, device_name)
+        .await;
     let access_token = issue_access_token(user_id, device_id, &state.jwt_encoding_key)?;
 
     Ok(Json(AuthTokenResponse {

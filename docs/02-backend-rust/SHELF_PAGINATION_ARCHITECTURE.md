@@ -1,6 +1,6 @@
 # Arquitetura de Paginação por Ponteiros — Estantes Infinitas (Livros, Mangás & Assistir)
 
-Pesquisa técnica e especificação do contrato já implementado no servidor (`Migration 0004` + [shelf.rs](file:///c:/Users/breno/Projects/cloud_storage/backend/crates/server/src/routes/shelf.rs)) para suportar **estantes infinitas** (tanto na **Vista Prateleiras vertical** quanto na **Estante 3D horizontal de lombadas com mini-mapa inferior** `Terminados | Lendo | Na fila`).
+Pesquisa técnica e especificação do contrato implementado no servidor (`Migration 0004` + `0005` + [shelf.rs](file:///c:/Users/breno/Projects/cloud_storage/backend/crates/server/src/routes/shelf.rs)) para suportar **estantes com início fixo (`Estante 1`) e crescimento infinito (`Estante final`)** (tanto na **Vista Prateleiras vertical** quanto na **Estante 3D horizontal de lombadas com mini-mapa inferior** `Terminados | Lendo | Na fila`).
 
 ---
 
@@ -21,14 +21,14 @@ Pesquisa técnica e especificação do contrato já implementado no servidor (`M
 
 ```mermaid
 flowchart LR
-    A["1. GET /shelf/pointers (~40 B/livro)"] --> B["Mini-Mapa Inferior + Mapa de Prateleiras 0..M"]
+    A["1. GET /shelf/pointers (~40 B/livro)"] --> B["Mini-Mapa Inferior + Mapa de Prateleiras 1..Estante final"]
     B --> C{"Ação do Usuário"}
-    C -->|"Abrir prateleiras 2..4"| D["GET /shelf/window?shelf_start=2&shelf_end=4&per_shelf=6"]
+    C -->|"Abrir prateleiras 1..3"| D["GET /shelf/window?shelf_start=1&shelf_end=3&per_shelf=6"]
     C -->|"Pedir livro A até livro B"| E["GET /shelf/window?start_id=A&end_id=B"]
-    C -->|"Scroll infinito direita/baixo"| F["GET /shelf/window?after=end_cursor&limit=24"]
-    C -->|"Scroll infinito esquerda/cima"| G["GET /shelf/window?before=start_cursor&limit=24"]
+    C -->|"Scroll infinito para frente"| F["GET /shelf/window?after=end_cursor&limit=24"]
+    C -->|"Voltar após salto no meio"| G["GET /shelf/window?before=start_cursor&limit=24"]
     C -->|"Clique no Mini-Mapa (livro X)"| H["GET /shelf/window?around_id=X&limit=24"]
-    D & E & F & G & H --> I["Retorna: items + volumes_by_entry + decorations + start_cursor/end_cursor"]
+    D & E & F & G & H --> I["Retorna: items + volumes_by_entry + decorations + start_cursor/end_cursor + first_shelf=1"]
     I --> J["Flutter hidrata apenas WebPs visíveis (+/- 2 prateleiras de overscan)"]
 ```
 
@@ -39,6 +39,8 @@ flowchart LR
     "total_items": 420,
     "per_shelf": 6,
     "total_shelves": 70,
+    "first_shelf": 1,
+    "last_shelf": 70,
     "status_counts": { "watching": 12, "plan_to_watch": 88, "on_hold": 5, "completed": 315, "dropped": 0 },
     "pointers": [
       {
@@ -49,7 +51,7 @@ flowchart LR
         "total_pages": 432,
         "has_spine_image": true,
         "position_index": 0,
-        "shelf_index": 0,
+        "shelf_index": 1,
         "cursor": "eyJzdGF0dXNfcmFuayI6MSwi..."
       }
     ]
@@ -57,29 +59,29 @@ flowchart LR
   ```
 - **O que isso destrava instantaneamente:**
   1. Desenha o **mini-mapa inferior da Estante 3D** (`Terminados | Lendo | Na fila`) com a cor real de cada lombada sem baixar imagens nem textos.
-  2. Permite calcular exatamente quais ponteiros pertencem a qualquer prateleira `0..M`.
+  2. Trata a estante como **unidirecionalmente infinita com começo fixo** (`first_shelf = 1` até `last_shelf = total_shelves`): na **Estante 1**, `has_prev` é sempre `false`, e valores `<= 0` sofrem clamp defensivo para `1`.
 
-### Camada 2 — Hidratação de Janela Bidirecional (`GET /api/v1/entertainment/shelf/window`)
+### Camada 2 — Hidratação de Janela por Ponteiros (`GET /api/v1/entertainment/shelf/window`)
 Todos os modos compartilham a **mesma ordenação determinística** respaldada pelo índice B-Tree composto `idx_media_entries_shelf_keyset` `(status_rank ASC, COALESCE(shelf_order, INT_MAX) ASC, updated_at DESC, id ASC)`:
 
-1. **Intervalo exato de prateleiras (início → fim):**
+1. **Intervalo exato de prateleiras (1-based: Estante 1 → Estante final):**
    ```http
-   GET /api/v1/entertainment/shelf/window?group=shelf&shelf_start=2&shelf_end=4&per_shelf=6
+   GET /api/v1/entertainment/shelf/window?group=shelf&shelf_start=1&shelf_end=3&per_shelf=6
    ```
-   Resolve o ponteiro âncora da prateleira `2` via Index-Only Scan e carrega em bloco até a prateleira `4` (trava de segurança de máx. 20 prateleiras por requisição).
+   Resolve o ponteiro âncora da prateleira `1` via Index-Only Scan e carrega em bloco até a prateleira `3` (trava de segurança de máx. 20 prateleiras por requisição).
 2. **Intervalo explícito entre dois ponteiros (`start_id` até `end_id`):**
    ```http
    GET /api/v1/entertainment/shelf/window?group=shelf&start_id=<uuid_inicio>&end_id=<uuid_fim>
    ```
    Carrega exatamente todos os livros e volumes entre os dois ponteiros selecionados no manifesto.
-3. **Scroll infinito bidirecional (estilo rede social):**
-   - Para frente: `GET /api/v1/entertainment/shelf/window?group=shelf&after=<end_cursor>&limit=24`
-   - Para trás: `GET /api/v1/entertainment/shelf/window?group=shelf&before=<start_cursor>&limit=24` *(inverte o índice B-Tree no SQL e reordena em memória para preservar a direção visual sem saltos!)*.
+3. **Scroll infinito para frente (e retorno após salto no meio):**
+   - Para frente (crescimento infinito): `GET /api/v1/entertainment/shelf/window?group=shelf&after=<end_cursor>&limit=24`
+   - Retorno em direção à **Estante 1** (quando o usuário saltou para a Estante 20 via mini-mapa): `GET /api/v1/entertainment/shelf/window?group=shelf&before=<start_cursor>&limit=24` *(inverte o índice B-Tree no SQL e para exatamente na Estante 1 com `has_prev: false`!)*.
 4. **Salto direto (`around_id` — clique no mini-mapa ou `@` menção de uma nota):**
    ```http
    GET /api/v1/entertainment/shelf/window?group=shelf&around_id=<uuid_alvo>&limit=24
    ```
-   Retorna `12` livros antes + o livro alvo centralizado + `12` livros depois, já entregando `start_cursor`, `end_cursor`, `has_prev` e `has_next` prontos para continuar rolando infinitamente para os dois lados.
+   Retorna itens antes (limitados ao início na Estante 1) + o livro alvo centralizado + itens depois, já entregando `start_cursor`, `end_cursor`, `first_shelf`, `last_shelf`, `has_prev` e `has_next`.
 
 ---
 

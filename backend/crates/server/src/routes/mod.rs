@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod calendar;
 pub mod entertainment;
 pub mod health;
 pub mod nodes;
@@ -76,6 +77,7 @@ pub fn build_router(state: AppState) -> Router {
             "/nodes/{id}/content",
             get(nodes::download_node_content).head(nodes::download_node_content),
         )
+        .route("/nodes/{id}/pages/{page}", get(nodes::get_pdf_page))
         .route("/thumbnails/{hash}/{variant}", get(nodes::get_thumbnail))
         .route(
             "/properties",
@@ -84,11 +86,41 @@ pub fn build_router(state: AppState) -> Router {
         // Sync Offline-First (Push em lote + Pull paginado)
         .merge(sync_push_router)
         .route("/sync/pull", get(sync::pull_events))
-        // Anotações (Notion + Cadernos à Mão) e Grafo (@ menções e backlinks)
+        // Anotações v2 (Cadernos/Fichários/Divisórias, Notas Rápidas, Lousas, PDFs, Bases estilo Notion e Grafo @)
+        .route(
+            "/note-folders",
+            get(notes::list_note_folders).post(notes::create_note_folder),
+        )
+        .route(
+            "/note-folders/{id}",
+            patch(notes::patch_note_folder).delete(notes::delete_note_folder),
+        )
+        .route(
+            "/databases",
+            get(notes::list_databases).post(notes::create_database),
+        )
+        .route(
+            "/databases/{id}",
+            get(notes::get_database_detail)
+                .patch(notes::patch_database)
+                .delete(notes::delete_database),
+        )
+        .route("/databases/{id}/rows", post(notes::create_database_row))
+        .route(
+            "/databases/{id}/columns/convert",
+            post(notes::convert_database_column),
+        )
         .route("/notes", get(notes::list_notes).post(notes::create_note))
         .route(
             "/notes/{id}",
-            patch(notes::patch_note).delete(notes::delete_note),
+            get(notes::get_note_detail)
+                .patch(notes::patch_note)
+                .delete(notes::delete_note),
+        )
+        .route("/notes/{id}/promote", post(notes::promote_quick_note))
+        .route(
+            "/notes/{id}/tasks/{index}/toggle",
+            post(notes::toggle_note_task),
         )
         .route(
             "/notes/{id}/blocks",
@@ -96,6 +128,33 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/links", get(notes::list_links).post(notes::create_link))
         .route("/links/{id}", delete(notes::delete_link))
+        // Calendário Unificado (Bases com Data + Recorrência + Feriados BR + Lançamentos Entretenimento + NLP PT-BR)
+        .route("/calendar/calendars", get(calendar::list_calendars))
+        .route(
+            "/calendar/calendars/{id}",
+            patch(calendar::patch_calendar_source),
+        )
+        .route("/calendar/range", get(calendar::get_calendar_range))
+        .route("/calendar/next", get(calendar::get_next_event))
+        .route("/calendar/pending", get(calendar::get_pending_events))
+        .route("/calendar/parse", post(calendar::parse_event_text))
+        .route("/calendar/events", post(calendar::create_calendar_event))
+        .route(
+            "/calendar/events/{id}",
+            patch(calendar::patch_calendar_event).delete(calendar::delete_calendar_event),
+        )
+        .route(
+            "/calendar/events/{id}/complete",
+            post(calendar::complete_calendar_event),
+        )
+        .route(
+            "/calendar/events/{id}/tasks/{index}/toggle",
+            post(calendar::toggle_calendar_event_task),
+        )
+        .route(
+            "/calendar/events/{id}/restore",
+            post(calendar::restore_calendar_event),
+        )
         // Entretenimento (Estante Livros/Mangás + Assistir Filmes/Séries/Animes + Lombadas/Volumes/Paginação)
         .route("/catalog/search", get(entertainment::search_catalog))
         .route("/catalog/covers/{id}", get(entertainment::get_catalog_cover))
@@ -111,6 +170,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/entertainment",
             get(entertainment::list_entries).post(entertainment::create_entry),
+        )
+        .route(
+            "/entertainment/reorder",
+            post(entertainment::reorder_entries),
+        )
+        .route(
+            "/entertainment/calendar",
+            get(entertainment::get_entertainment_calendar),
         )
         .route(
             "/entertainment/shelf/pointers",
@@ -165,6 +232,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/entertainment/{id}/advance",
             post(entertainment::advance_progress),
+        )
+        .route(
+            "/entertainment/{id}/notify",
+            post(entertainment::toggle_notify_releases),
         )
         .route(
             "/entertainment/{id}/episodes",
