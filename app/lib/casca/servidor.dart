@@ -55,6 +55,13 @@ class EstadoServidor {
     arquivosGb: arquivosGb,
     anotacoesGb: anotacoesGb,
     entretenimentoGb: entretenimentoGb,
+    arquivos: arquivos,
+    anotacoes: anotacoes,
+    mangas: mangas,
+    animes: animes,
+    filmes: filmes,
+    series: series,
+    titulos: titulos,
   );
   int get barras => sinal >= 90
       ? 3

@@ -200,7 +200,10 @@ async fn ida_e_volta() {
     em_dia(&b).await;
     em_dia(&a).await;
     assert_eq!(nomes(&a, &pasta.id).await, ["Tarde (2).jpg", "Tarde.jpg"]);
-    assert!(a.espaco(SRV.into()).await.unwrap().total > 0);
+    let e = a.espaco(SRV.into()).await.unwrap();
+    let r = e.resumo.unwrap();
+    // Os testes dividem a conta: só dá para saber o mínimo.
+    assert!(e.total > 0 && r.arquivos >= 2 && r.bytes_arquivos > 0 && r.bytes_arquivos <= e.usado && r.notas > 0, "{r:?}");
     a.para_lixeira(SRV.into(), vec![pasta.id.clone()]).await.unwrap();
     a.apaga_documento("notas".into(), nota.clone()).await.unwrap();
     em_dia(&a).await;

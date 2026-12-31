@@ -37,7 +37,8 @@ class Peles extends ChangeNotifier {
     final cor = corDaPasta(i.estilo);
     final arte = i.estilo['papers'];
     final nomes = arte is List && arte.length == 3 ? arte.cast<String?>() : const ['azul', null, 'verde'];
-    ui.Image? padrao(int k) => nomes[k] == null ? null : ArteArquivos.papel(nomes[k]!);
+    // Pasta vazia não tem papel nenhum.
+    ui.Image? padrao(int k) => i.itens == 0 || nomes[k] == null ? null : ArteArquivos.papel(nomes[k]!);
     return PelePasta(
       cor: cor,
       papel1: m.isNotEmpty ? m[0] : padrao(0),

@@ -364,11 +364,13 @@ impl Nucleo {
 
     pub async fn espaco(&self, fonte: String) -> Res<Espaco> {
         if fonte == FONTE {
-            let (usado, v) = self.banco.le(|c| Ok((nos::usado(c)?, meta(c, "espaco")?))).await?;
+            let (usado, v, mut r) = self.banco.le(|c| Ok((nos::usado(c)?, meta(c, "espaco")?, nos::resumo(c)?))).await?;
             // O último que o servidor contou; sem nunca ter conectado, zero.
             let v: serde_json::Value = v.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
             let n = |k: &str| v[k].as_i64().unwrap_or(0);
-            return Ok(Espaco { usado, livre: n("disk_free_bytes"), total: n("disk_total_bytes") });
+            r.bytes_notas = v["notes"]["bytes"].as_i64().unwrap_or(0);
+            r.bytes_obras = v["entertainment"]["bytes"].as_i64().unwrap_or(0);
+            return Ok(Espaco { usado, livre: n("disk_free_bytes"), total: n("disk_total_bytes"), resumo: Some(r) });
         }
         self.no_disco(&fonte, |l| l.espaco()).await
     }

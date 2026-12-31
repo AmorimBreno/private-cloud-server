@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meu_drive/dados/ajustes.dart';
-import 'package:meu_drive/dados/atualizacao.dart';
 import 'package:meu_drive/dados/sistema.dart';
+import 'package:meu_drive/nucleo/nucleo.dart' show versaoDoApp;
 
 void main() {
   late Directory pasta;

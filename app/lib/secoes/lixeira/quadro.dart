@@ -45,12 +45,12 @@ class Selecao extends ChangeNotifier {
   }
 }
 
-/// O recado sobre a lista; [desfaz] são os ids que o Desfazer devolve.
+/// O recado sobre a lista; [desfaz] é o que o Desfazer devolve.
 @immutable
 class Aviso {
   const Aviso(this.texto, [this.desfaz = const []]);
   final String texto;
-  final List<String> desfaz;
+  final List<ItemLixeira> desfaz;
 }
 
 /// O estado de uma aba: a busca, o que está escolhido e onde a rolagem parou.

@@ -233,6 +233,7 @@ class DocumentosFalsos implements Documentos {
   @override
   Future<void> apaga(String colecao, String id) => _n._responde(() {
     if (_docs[colecao]?.remove(id) != null) _avisos.add(AvisoDocumentos(colecao, [id]));
+    _n.lixeira._volta(id);
   });
 
   @override
@@ -363,7 +364,24 @@ class ArquivosFalsos implements Arquivos {
   Future<Espaco> espaco(String fonte) => _n._responde(() {
     final usado = _f(fonte).values.fold(0, (s, i) => s + i.tamanho);
     const total = 500 * 1000 * 1000 * 1000;
-    return Espaco(usado: usado, livre: total - usado, total: total);
+    int obras(String tipo) => _n.documentos._docs[Colecoes.obras]?.values.where((d) => d.corpo['tipo'] == tipo).length ?? 0;
+    return Espaco(
+      usado: usado,
+      livre: total - usado,
+      total: total,
+      resumo: fonte != Arquivos.servidor
+          ? null
+          : Resumo(
+              arquivos: _f(fonte).values.where((i) => !i.ehPasta).length,
+              bytesArquivos: usado,
+              notas: _n.documentos._docs[Colecoes.notas]?.length ?? 0,
+              obras: _n.documentos._docs[Colecoes.obras]?.length ?? 0,
+              mangas: obras('manga'),
+              animes: obras('anime'),
+              filmes: obras('filme'),
+              series: obras('serie'),
+            ),
+    );
   });
 
   @override
@@ -474,10 +492,7 @@ class ArquivosFalsos implements Arquivos {
       tira(id);
       _n.sincronia._anota(AcaoPendente.apaga, i);
       _avisa(fonte, i.pai);
-      if (_n.lixeira._voltaram.remove(id) case final velho?) {
-        _n.lixeira.semeados.add(velho);
-        _n.lixeira._avisos.add(null);
-      }
+      _n.lixeira._volta(id);
       return i;
     });
   });
@@ -870,8 +885,14 @@ class LixeiraFalsa implements Lixeira {
   /// Ids que [restaura] e [excluiDeVez] recusam.
   final Set<String> recusa = {};
 
-  /// Arquivos que voltaram: mandados de novo para a lixeira, reaparecem nela.
+  /// O que voltou: mandado de novo para a lixeira, reaparece nela.
   final _voltaram = <String, ItemLixeira>{};
+  void _volta(String id) {
+    if (_voltaram.remove(id) case final velho?) {
+      semeados.add(velho);
+      _avisos.add(null);
+    }
+  }
 
   @override
   Future<ConteudoLixeira> lista() => _n._responde(
@@ -898,7 +919,7 @@ class LixeiraFalsa implements Lixeira {
   Future<ResultadoLixeira> restaura(List<ItemLixeira> itens) async {
     final r = await _tira(itens), ok = r.feitos.toSet();
     final voltam = [for (final i in itens) if (i.tipo == TipoLixo.arquivo && ok.contains(i.id)) i];
-    _voltaram.addAll({for (final i in voltam) i.id: i});
+    _voltaram.addAll({for (final i in itens) if (ok.contains(i.id)) i.id: i});
     _n.semeia([
       for (final i in voltam)
         ItemArquivo(fonte: Arquivos.servidor, id: i.id, pai: '', nome: i.nome, tipo: i.item, tamanho: i.tamanho, mudadoEm: i.apagadoEm, hash: i.hash, estilo: i.estilo),

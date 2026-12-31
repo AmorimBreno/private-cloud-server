@@ -84,7 +84,7 @@ void main() {
     s.dispose();
   });
 
-  testWidgets('nota restaurada não oferece Desfazer', (t) async {
+  testWidgets('nota restaurada também se desfaz; caderno não', (t) async {
     final s = t.ensureSemantics();
     final m = Mesa(t);
     await m.abre(itens: [
@@ -97,10 +97,23 @@ void main() {
         apagadoEm: hoje,
         somaEm: hoje.add(const Duration(days: 30)),
       ),
+      ItemLixeira(
+        id: 'c',
+        tipo: TipoLixo.caderno,
+        nome: 'Aulas',
+        item: TipoItem.pasta,
+        tamanho: 0,
+        apagadoEm: hoje,
+        somaEm: hoje.add(const Duration(days: 30)),
+      ),
     ]);
     await m.toca('Ideias');
     await m.comando('Restaurar');
     expect(find.text('De volta em Início'), findsOneWidget);
+    await m.comando('Desfazer');
+    expect(m.escolhidos, {'Ideias'});
+    await m.toca('Aulas');
+    await m.comando('Restaurar');
     expect(find.text('Desfazer'), findsNothing);
     await t.pump(const Duration(seconds: 6));
     s.dispose();

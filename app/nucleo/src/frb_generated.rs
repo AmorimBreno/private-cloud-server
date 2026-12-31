@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2048662134;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1707806139;
 
 // Section: executor
 
@@ -3639,6 +3639,38 @@ fn wire__crate__api__tipos__resultado_lixeira_default_impl(
         },
     )
 }
+fn wire__crate__api__tipos__resumo_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "resumo_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::tipos::Resumo::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 
 // Section: related_funcs
 
@@ -3972,10 +4004,12 @@ impl SseDecode for crate::api::tipos::Espaco {
         let mut var_usado = <i64>::sse_decode(deserializer);
         let mut var_livre = <i64>::sse_decode(deserializer);
         let mut var_total = <i64>::sse_decode(deserializer);
+        let mut var_resumo = <Option<crate::api::tipos::Resumo>>::sse_decode(deserializer);
         return crate::api::tipos::Espaco {
             usado: var_usado,
             livre: var_livre,
             total: var_total,
+            resumo: var_resumo,
         };
     }
 }
@@ -4502,6 +4536,17 @@ impl SseDecode for Option<crate::api::tipos::Miniatura> {
     }
 }
 
+impl SseDecode for Option<crate::api::tipos::Resumo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::tipos::Resumo>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::tipos::Sessao> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -4583,6 +4628,34 @@ impl SseDecode for crate::api::tipos::ResultadoLixeira {
         return crate::api::tipos::ResultadoLixeira {
             feitos: var_feitos,
             falhas: var_falhas,
+        };
+    }
+}
+
+impl SseDecode for crate::api::tipos::Resumo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_arquivos = <i64>::sse_decode(deserializer);
+        let mut var_bytesArquivos = <i64>::sse_decode(deserializer);
+        let mut var_notas = <i64>::sse_decode(deserializer);
+        let mut var_bytesNotas = <i64>::sse_decode(deserializer);
+        let mut var_bytesObras = <i64>::sse_decode(deserializer);
+        let mut var_obras = <i64>::sse_decode(deserializer);
+        let mut var_mangas = <i64>::sse_decode(deserializer);
+        let mut var_animes = <i64>::sse_decode(deserializer);
+        let mut var_filmes = <i64>::sse_decode(deserializer);
+        let mut var_series = <i64>::sse_decode(deserializer);
+        return crate::api::tipos::Resumo {
+            arquivos: var_arquivos,
+            bytes_arquivos: var_bytesArquivos,
+            notas: var_notas,
+            bytes_notas: var_bytesNotas,
+            bytes_obras: var_bytesObras,
+            obras: var_obras,
+            mangas: var_mangas,
+            animes: var_animes,
+            filmes: var_filmes,
+            series: var_series,
         };
     }
 }
@@ -4851,6 +4924,7 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
+        65 => wire__crate__api__tipos__resumo_default_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -5243,6 +5317,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::tipos::Espaco {
             self.usado.into_into_dart().into_dart(),
             self.livre.into_into_dart().into_dart(),
             self.total.into_into_dart().into_dart(),
+            self.resumo.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5574,6 +5649,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::tipos::ResultadoLixeira>
     for crate::api::tipos::ResultadoLixeira
 {
     fn into_into_dart(self) -> crate::api::tipos::ResultadoLixeira {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::tipos::Resumo {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.arquivos.into_into_dart().into_dart(),
+            self.bytes_arquivos.into_into_dart().into_dart(),
+            self.notas.into_into_dart().into_dart(),
+            self.bytes_notas.into_into_dart().into_dart(),
+            self.bytes_obras.into_into_dart().into_dart(),
+            self.obras.into_into_dart().into_dart(),
+            self.mangas.into_into_dart().into_dart(),
+            self.animes.into_into_dart().into_dart(),
+            self.filmes.into_into_dart().into_dart(),
+            self.series.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::tipos::Resumo {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::tipos::Resumo> for crate::api::tipos::Resumo {
+    fn into_into_dart(self) -> crate::api::tipos::Resumo {
         self
     }
 }
@@ -6066,6 +6165,7 @@ impl SseEncode for crate::api::tipos::Espaco {
         <i64>::sse_encode(self.usado, serializer);
         <i64>::sse_encode(self.livre, serializer);
         <i64>::sse_encode(self.total, serializer);
+        <Option<crate::api::tipos::Resumo>>::sse_encode(self.resumo, serializer);
     }
 }
 
@@ -6482,6 +6582,16 @@ impl SseEncode for Option<crate::api::tipos::Miniatura> {
     }
 }
 
+impl SseEncode for Option<crate::api::tipos::Resumo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::tipos::Resumo>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::tipos::Sessao> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -6543,6 +6653,22 @@ impl SseEncode for crate::api::tipos::ResultadoLixeira {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<String>>::sse_encode(self.feitos, serializer);
         <Vec<crate::api::tipos::Falha>>::sse_encode(self.falhas, serializer);
+    }
+}
+
+impl SseEncode for crate::api::tipos::Resumo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.arquivos, serializer);
+        <i64>::sse_encode(self.bytes_arquivos, serializer);
+        <i64>::sse_encode(self.notas, serializer);
+        <i64>::sse_encode(self.bytes_notas, serializer);
+        <i64>::sse_encode(self.bytes_obras, serializer);
+        <i64>::sse_encode(self.obras, serializer);
+        <i64>::sse_encode(self.mangas, serializer);
+        <i64>::sse_encode(self.animes, serializer);
+        <i64>::sse_encode(self.filmes, serializer);
+        <i64>::sse_encode(self.series, serializer);
     }
 }
 

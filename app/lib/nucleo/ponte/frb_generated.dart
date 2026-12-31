@@ -72,7 +72,7 @@ class PonteNucleo
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -2048662134;
+  int get rustContentHash => 1707806139;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -374,6 +374,8 @@ abstract class PonteNucleoApi extends BaseApi {
   Future<ResultadoItens> crateApiTiposResultadoItensDefault();
 
   Future<ResultadoLixeira> crateApiTiposResultadoLixeiraDefault();
+
+  Future<Resumo> crateApiTiposResumoDefault();
 
   RustArcIncrementStrongCountFnType get rust_arc_increment_strong_count_Ponte;
 
@@ -2685,6 +2687,33 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   TaskConstMeta get kCrateApiTiposResultadoLixeiraDefaultConstMeta =>
       const TaskConstMeta(debugName: "resultado_lixeira_default", argNames: []);
 
+  @override
+  Future<Resumo> crateApiTiposResumoDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 65,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_resumo,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTiposResumoDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTiposResumoDefaultConstMeta =>
+      const TaskConstMeta(debugName: "resumo_default", argNames: []);
+
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_Ponte => wire
       .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPonte;
@@ -2910,6 +2939,12 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  Resumo dco_decode_box_autoadd_resumo(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_resumo(raw);
+  }
+
+  @protected
   Sessao dco_decode_box_autoadd_sessao(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_sessao(raw);
@@ -3019,12 +3054,13 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   Espaco dco_decode_espaco(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return Espaco(
       usado: dco_decode_i_64(arr[0]),
       livre: dco_decode_i_64(arr[1]),
       total: dco_decode_i_64(arr[2]),
+      resumo: dco_decode_opt_box_autoadd_resumo(arr[3]),
     );
   }
 
@@ -3340,6 +3376,12 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  Resumo? dco_decode_opt_box_autoadd_resumo(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_resumo(raw);
+  }
+
+  @protected
   Sessao? dco_decode_opt_box_autoadd_sessao(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_sessao(raw);
@@ -3404,6 +3446,26 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
     return ResultadoLixeira(
       feitos: dco_decode_list_String(arr[0]),
       falhas: dco_decode_list_falha(arr[1]),
+    );
+  }
+
+  @protected
+  Resumo dco_decode_resumo(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    return Resumo(
+      arquivos: dco_decode_i_64(arr[0]),
+      bytesArquivos: dco_decode_i_64(arr[1]),
+      notas: dco_decode_i_64(arr[2]),
+      bytesNotas: dco_decode_i_64(arr[3]),
+      bytesObras: dco_decode_i_64(arr[4]),
+      obras: dco_decode_i_64(arr[5]),
+      mangas: dco_decode_i_64(arr[6]),
+      animes: dco_decode_i_64(arr[7]),
+      filmes: dco_decode_i_64(arr[8]),
+      series: dco_decode_i_64(arr[9]),
     );
   }
 
@@ -3771,6 +3833,12 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  Resumo sse_decode_box_autoadd_resumo(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_resumo(deserializer));
+  }
+
+  @protected
   Sessao sse_decode_box_autoadd_sessao(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_sessao(deserializer));
@@ -3897,7 +3965,13 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
     var var_usado = sse_decode_i_64(deserializer);
     var var_livre = sse_decode_i_64(deserializer);
     var var_total = sse_decode_i_64(deserializer);
-    return Espaco(usado: var_usado, livre: var_livre, total: var_total);
+    var var_resumo = sse_decode_opt_box_autoadd_resumo(deserializer);
+    return Espaco(
+      usado: var_usado,
+      livre: var_livre,
+      total: var_total,
+      resumo: var_resumo,
+    );
   }
 
   @protected
@@ -4396,6 +4470,17 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  Resumo? sse_decode_opt_box_autoadd_resumo(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_resumo(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   Sessao? sse_decode_opt_box_autoadd_sessao(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -4472,6 +4557,33 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
     var var_feitos = sse_decode_list_String(deserializer);
     var var_falhas = sse_decode_list_falha(deserializer);
     return ResultadoLixeira(feitos: var_feitos, falhas: var_falhas);
+  }
+
+  @protected
+  Resumo sse_decode_resumo(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_arquivos = sse_decode_i_64(deserializer);
+    var var_bytesArquivos = sse_decode_i_64(deserializer);
+    var var_notas = sse_decode_i_64(deserializer);
+    var var_bytesNotas = sse_decode_i_64(deserializer);
+    var var_bytesObras = sse_decode_i_64(deserializer);
+    var var_obras = sse_decode_i_64(deserializer);
+    var var_mangas = sse_decode_i_64(deserializer);
+    var var_animes = sse_decode_i_64(deserializer);
+    var var_filmes = sse_decode_i_64(deserializer);
+    var var_series = sse_decode_i_64(deserializer);
+    return Resumo(
+      arquivos: var_arquivos,
+      bytesArquivos: var_bytesArquivos,
+      notas: var_notas,
+      bytesNotas: var_bytesNotas,
+      bytesObras: var_bytesObras,
+      obras: var_obras,
+      mangas: var_mangas,
+      animes: var_animes,
+      filmes: var_filmes,
+      series: var_series,
+    );
   }
 
   @protected
@@ -4856,6 +4968,12 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  void sse_encode_box_autoadd_resumo(Resumo self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_resumo(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_sessao(Sessao self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_sessao(self, serializer);
@@ -4959,6 +5077,7 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
     sse_encode_i_64(self.usado, serializer);
     sse_encode_i_64(self.livre, serializer);
     sse_encode_i_64(self.total, serializer);
+    sse_encode_opt_box_autoadd_resumo(self.resumo, serializer);
   }
 
   @protected
@@ -5383,6 +5502,19 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_resumo(
+    Resumo? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_resumo(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_sessao(
     Sessao? self,
     SseSerializer serializer,
@@ -5458,6 +5590,21 @@ class PonteNucleoApiImpl extends PonteNucleoApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_String(self.feitos, serializer);
     sse_encode_list_falha(self.falhas, serializer);
+  }
+
+  @protected
+  void sse_encode_resumo(Resumo self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.arquivos, serializer);
+    sse_encode_i_64(self.bytesArquivos, serializer);
+    sse_encode_i_64(self.notas, serializer);
+    sse_encode_i_64(self.bytesNotas, serializer);
+    sse_encode_i_64(self.bytesObras, serializer);
+    sse_encode_i_64(self.obras, serializer);
+    sse_encode_i_64(self.mangas, serializer);
+    sse_encode_i_64(self.animes, serializer);
+    sse_encode_i_64(self.filmes, serializer);
+    sse_encode_i_64(self.series, serializer);
   }
 
   @protected

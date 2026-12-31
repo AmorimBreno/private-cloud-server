@@ -115,6 +115,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   Ordem dco_decode_box_autoadd_ordem(dynamic raw);
 
   @protected
+  Resumo dco_decode_box_autoadd_resumo(dynamic raw);
+
+  @protected
   Sessao dco_decode_box_autoadd_sessao(dynamic raw);
 
   @protected
@@ -265,6 +268,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   Miniatura? dco_decode_opt_box_autoadd_miniatura(dynamic raw);
 
   @protected
+  Resumo? dco_decode_opt_box_autoadd_resumo(dynamic raw);
+
+  @protected
   Sessao? dco_decode_opt_box_autoadd_sessao(dynamic raw);
 
   @protected
@@ -284,6 +290,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   ResultadoLixeira dco_decode_resultado_lixeira(dynamic raw);
+
+  @protected
+  Resumo dco_decode_resumo(dynamic raw);
 
   @protected
   SentidoTransferencia dco_decode_sentido_transferencia(dynamic raw);
@@ -419,6 +428,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   Ordem sse_decode_box_autoadd_ordem(SseDeserializer deserializer);
+
+  @protected
+  Resumo sse_decode_box_autoadd_resumo(SseDeserializer deserializer);
 
   @protected
   Sessao sse_decode_box_autoadd_sessao(SseDeserializer deserializer);
@@ -591,6 +603,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   Miniatura? sse_decode_opt_box_autoadd_miniatura(SseDeserializer deserializer);
 
   @protected
+  Resumo? sse_decode_opt_box_autoadd_resumo(SseDeserializer deserializer);
+
+  @protected
   Sessao? sse_decode_opt_box_autoadd_sessao(SseDeserializer deserializer);
 
   @protected
@@ -614,6 +629,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   ResultadoLixeira sse_decode_resultado_lixeira(SseDeserializer deserializer);
+
+  @protected
+  Resumo sse_decode_resumo(SseDeserializer deserializer);
 
   @protected
   SentidoTransferencia sse_decode_sentido_transferencia(
@@ -781,6 +799,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   void sse_encode_box_autoadd_ordem(Ordem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_resumo(Resumo self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_sessao(Sessao self, SseSerializer serializer);
@@ -1005,6 +1026,12 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_resumo(
+    Resumo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_sessao(
     Sessao? self,
     SseSerializer serializer,
@@ -1042,6 +1069,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
     ResultadoLixeira self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_resumo(Resumo self, SseSerializer serializer);
 
   @protected
   void sse_encode_sentido_transferencia(

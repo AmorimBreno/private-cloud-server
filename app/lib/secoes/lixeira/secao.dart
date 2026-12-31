@@ -136,8 +136,6 @@ class SecaoLixeira extends Secao {
         [final i] => 'De volta em ${onde(i)}',
         _ => '${itens(voltaram.length)} de volta',
       };
-      // Só arquivo o contrato sabe mandar de novo para a lixeira.
-      final desfaz = voltaram.every((i) => i.tipo == TipoLixo.arquivo);
       q.avisa(
         Aviso(
           voltaram.isEmpty
@@ -145,7 +143,7 @@ class SecaoLixeira extends Secao {
               : falhou == 0
               ? foi
               : '$foi · $ficou',
-          desfaz ? [for (final i in voltaram) i.id] : const [],
+          voltaram.every(LojaLixeira.daParaDesfazer) ? voltaram : const [],
         ),
       );
     } on ErroNucleo catch (e) {
@@ -154,15 +152,14 @@ class SecaoLixeira extends Secao {
   }
 
   Future<void> desfaz() async {
-    final q = _quadro!, ids = q.aviso.value?.desfaz ?? const <String>[];
-    if (ids.isEmpty || !loja.podeAgir) return;
+    final q = _quadro!, quais = q.aviso.value?.desfaz ?? const <ItemLixeira>[];
+    if (quais.isEmpty || !loja.podeAgir) return;
     q.avisa(null);
     try {
-      final r = await loja.desfaz(ids);
+      final n = await loja.desfaz(quais);
       if (q.fechado) return;
       final ha = {for (final i in q.itens) i.id};
-      q.selecao.poe({for (final id in ids) if (ha.contains(id)) id}, cursor: -1, ancora: -1);
-      final n = r.falhas.length;
+      q.selecao.poe({for (final i in quais) if (ha.contains(i.id)) i.id}, cursor: -1, ancora: -1);
       if (n > 0) q.avisa(Aviso(n == 1 ? '1 item não voltou para a lixeira' : '$n itens não voltaram para a lixeira'));
     } on ErroNucleo catch (e) {
       q.avisa(Aviso(e.mensagem));

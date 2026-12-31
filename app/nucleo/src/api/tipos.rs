@@ -136,6 +136,24 @@ pub struct Espaco {
     pub usado: i64,
     pub livre: i64,
     pub total: i64,
+    /// Só do servidor.
+    pub resumo: Option<Resumo>,
+}
+
+/// O que há guardado, por seção. As contas são deste aparelho, que inclui o que
+/// ainda não subiu; os bytes de notas e obras, o último que o servidor contou.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Resumo {
+    pub arquivos: i64,
+    pub bytes_arquivos: i64,
+    pub notas: i64,
+    pub bytes_notas: i64,
+    pub bytes_obras: i64,
+    pub obras: i64,
+    pub mangas: i64,
+    pub animes: i64,
+    pub filmes: i64,
+    pub series: i64,
 }
 
 #[derive(Debug, Clone)]

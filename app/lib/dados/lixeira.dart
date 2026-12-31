@@ -113,11 +113,26 @@ class LojaLixeira extends ChangeNotifier {
     _bytes = 0;
   });
 
-  /// Manda de volta o que acabou de ser restaurado (só arquivos).
-  Future<ResultadoItens> desfaz(List<String> ids) => _age(() async {
-    final r = await nucleo.arquivos.paraLixeira(Arquivos.servidor, ids);
+  /// Caderno fica de fora: o que havia nele pode ter voltado por outro caminho.
+  static bool daParaDesfazer(ItemLixeira i) => i.tipo != TipoLixo.caderno;
+
+  /// Manda de volta o que acabou de ser restaurado. Diz quantos não foram.
+  Future<int> desfaz(List<ItemLixeira> quais) => _age(() async {
+    final arquivos = [for (final i in quais) if (i.tipo == TipoLixo.arquivo) i.id];
+    var falhas = 0;
+    if (arquivos.isNotEmpty) {
+      falhas = (await nucleo.arquivos.paraLixeira(Arquivos.servidor, arquivos)).falhas.length;
+    }
+    for (final i in quais) {
+      final colecao = switch (i.tipo) {
+        TipoLixo.nota => Colecoes.notas,
+        TipoLixo.tabela => Colecoes.tabelas,
+        TipoLixo.arquivo || TipoLixo.caderno => null,
+      };
+      if (colecao != null) await nucleo.documentos.apaga(colecao, i.id);
+    }
     await carrega();
-    return r;
+    return falhas;
   });
 
   @override

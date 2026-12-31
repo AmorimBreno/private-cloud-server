@@ -9,6 +9,7 @@ import '../../comum/icones_pe.dart';
 import '../../dados/atualizacao.dart';
 import '../../movimento/pecas/base.dart';
 import '../../movimento/transicao.dart';
+import '../../nucleo/nucleo.dart' show versaoDoApp;
 import 'pecas.dart';
 
 const _verde = Color(0xff4bb08a);

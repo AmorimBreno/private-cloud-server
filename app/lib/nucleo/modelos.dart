@@ -196,12 +196,37 @@ class PaginaArquivos {
 }
 
 class Espaco {
-  const Espaco({required this.usado, required this.livre, required this.total});
+  const Espaco({required this.usado, required this.livre, required this.total, this.resumo});
 
   /// No servidor, o que os arquivos somam; na pasta local, o que o disco tem ocupado.
   final int usado;
   final int livre;
   final int total;
+
+  /// Só do servidor.
+  final Resumo? resumo;
+}
+
+/// O que há guardado, por seção. As contas incluem o que ainda não subiu.
+class Resumo {
+  const Resumo({
+    this.arquivos = 0,
+    this.bytesArquivos = 0,
+    this.notas = 0,
+    this.bytesNotas = 0,
+    this.obras = 0,
+    this.bytesObras = 0,
+    this.mangas = 0,
+    this.animes = 0,
+    this.filmes = 0,
+    this.series = 0,
+  });
+  final int arquivos, bytesArquivos;
+  final int notas, bytesNotas;
+
+  /// Todos os tipos, também os que não têm conta à parte.
+  final int obras, bytesObras;
+  final int mangas, animes, filmes, series;
 }
 
 /// O que uma ação em vários itens conseguiu fazer.

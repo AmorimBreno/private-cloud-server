@@ -168,6 +168,28 @@ pub fn usado(c: &Connection) -> Res<i64> {
     Ok(c.query_row("SELECT coalesce(sum(tamanho),0) FROM nos WHERE apagado=0", [], |l| l.get(0))?)
 }
 
+pub fn resumo(c: &Connection) -> Res<Resumo> {
+    let mut r = Resumo::default();
+    (r.arquivos, r.bytes_arquivos) = c.query_row("SELECT count(*),coalesce(sum(tamanho),0) FROM nos WHERE apagado=0 AND pasta=0 AND anexo=0", [], |l| Ok((l.get(0)?, l.get(1)?)))?;
+    r.notas = c.query_row("SELECT count(*) FROM docs WHERE colecao='notas' AND apagado=0", [], |l| l.get(0))?;
+    let mut q = c.prepare_cached("SELECT json_extract(corpo,'$.tipo'),count(*) FROM docs WHERE colecao='obras' AND apagado=0 GROUP BY 1")?;
+    let mut l = q.query([])?;
+    while let Some(l) = l.next()? {
+        let (tipo, n): (Option<String>, i64) = (l.get(0)?, l.get(1)?);
+        match tipo.as_deref() {
+            // O app não mostra jogos.
+            Some("jogo") => continue,
+            Some("manga") => r.mangas = n,
+            Some("anime") => r.animes = n,
+            Some("filme") => r.filmes = n,
+            Some("serie") => r.series = n,
+            _ => {}
+        }
+        r.obras += n;
+    }
+    Ok(r)
+}
+
 pub fn ocupado(c: &Connection, pai: &str, nome: &str, menos: &str) -> Res<bool> {
     let n = nome.to_lowercase();
     let mut q = c.prepare_cached("SELECT nome FROM nos WHERE pai=?1 AND apagado=0 AND anexo=0 AND plano=?2 AND id<>?3")?;

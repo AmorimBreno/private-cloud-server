@@ -7,9 +7,6 @@ import '../secoes/calendario/avisos.dart';
 import 'ajustes.dart';
 import 'sistema.dart';
 
-/// A versão deste programa. Um teste confere com a do `pubspec.yaml`.
-const versaoDoApp = '0.1.0';
-
 enum FaseAtualizacao { procurando, nova, baixando, pronta, emDia, falhou }
 
 /// A versão nova do app: achar, baixar e instalar. Uma só para todas as abas.

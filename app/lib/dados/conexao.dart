@@ -45,9 +45,10 @@ class LojaConexao extends ChangeNotifier {
   DateTime? _desde;
   DateTime? get desde => _desde;
 
-  /// O núcleo está tentando ou mandando agora.
-  bool _trabalhando = false;
-  bool get trabalhando => _trabalhando || _rede == Rede.voltando;
+  /// A pessoa pediu para tentar, ou a fila está saindo. As tentativas que o
+  /// núcleo faz sozinho não aparecem: sem rede, algo giraria quase sem parar.
+  bool _trabalhando = false, _pediu = false;
+  bool get trabalhando => _pediu || _rede == Rede.voltando;
 
   List<Guardada> _fila = const [];
   List<Guardada> get fila => _fila;
@@ -66,7 +67,8 @@ class LojaConexao extends ChangeNotifier {
   // ---- estado
   void _chegou(EstadoSincronia e, {bool primeiro = false}) {
     if (_fim) return;
-    final antes = (_rede, _trabalhando);
+    final antes = (_rede, trabalhando);
+    if (_trabalhando && !e.trabalhando) _pediu = false;
     _trabalhando = e.trabalhando;
     switch (e.conexao) {
       case Conexao.semConta:
@@ -89,7 +91,7 @@ class LojaConexao extends ChangeNotifier {
     }
     if (_rede != antes.$1) _marcas.avisa();
     if (_rede != Rede.ligada) unawaited(_le());
-    if ((_rede, _trabalhando) != antes) notifyListeners();
+    if ((_rede, trabalhando) != antes) notifyListeners();
   }
 
   void _limpa() {
@@ -157,12 +159,23 @@ class LojaConexao extends ChangeNotifier {
   }
 
   Future<void> tenta() async {
+    _pediu = true;
+    notifyListeners();
     try {
       await nucleo.sincronia.tenta();
     } on ErroNucleo {
       // Continua sem conexão; o núcleo tenta de novo sozinho.
     }
+    if (_fim || _trabalhando || !_pediu) return;
+    // Pode já ter acabado, ou ainda nem ter começado.
+    _espera?.cancel();
+    _espera = Timer(const Duration(milliseconds: 600), () {
+      if (_trabalhando || !_pediu) return;
+      _pediu = false;
+      notifyListeners();
+    });
   }
+  Timer? _espera;
 
   /// O painel abriu: os números na hora.
   Future<void> abre() async {
@@ -224,6 +237,7 @@ class LojaConexao extends ChangeNotifier {
   void dispose() {
     _fim = true;
     _parte?.cancel();
+    _espera?.cancel();
     for (final o in _ouve) {
       unawaited(o.cancel());
     }

@@ -382,7 +382,7 @@ impl PastaLocal {
 
     pub fn espaco(&self) -> Res<Espaco> {
         let (total, livre) = (fs4::total_space(&self.raiz)? as i64, fs4::available_space(&self.raiz)? as i64);
-        Ok(Espaco { usado: (total - livre).max(0), livre, total })
+        Ok(Espaco { usado: (total - livre).max(0), livre, total, resumo: None })
     }
 
     fn ocupado(p: &Path) -> bool {

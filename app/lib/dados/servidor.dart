@@ -19,6 +19,13 @@ class LojaServidor extends ValueNotifier<EstadoServidor> {
   late final List<StreamSubscription<Object?>> _ouve;
   bool _fechada = false;
 
+  /// O endereço como a pessoa o reconhece, sem o que é sempre igual.
+  static String endereco(String servidor) {
+    final u = Uri.tryParse(servidor);
+    if (u == null || u.host.isEmpty) return servidor;
+    return u.hasPort ? '${u.host}:${u.port}' : u.host;
+  }
+
   Future<void> _le() async {
     final conta = nucleo.conta.sessao;
     if (conta == null) {
@@ -33,12 +40,22 @@ class LojaServidor extends ValueNotifier<EstadoServidor> {
     }
     if (_fechada) return;
     const gb = 1 << 30;
+    final r = e?.resumo ?? const Resumo();
     value = EstadoServidor(
       nome: Uri.tryParse(conta.servidor)?.host ?? conta.servidor,
       sinal: nucleo.sincronia.agora.conexao == Conexao.conectado ? 100 : 0,
       usadoGb: e == null || e.total == 0 ? null : e.usado / gb,
       totalGb: e == null || e.total == 0 ? null : e.total / gb,
-      arquivosGb: e == null ? 0 : e.usado / gb,
+      arquivosGb: r.bytesArquivos / gb,
+      anotacoesGb: r.bytesNotas / gb,
+      entretenimentoGb: r.bytesObras / gb,
+      arquivos: r.arquivos,
+      anotacoes: r.notas,
+      titulos: r.obras,
+      mangas: r.mangas,
+      animes: r.animes,
+      filmes: r.filmes,
+      series: r.series,
     );
   }
 

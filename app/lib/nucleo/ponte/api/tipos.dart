@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`, `hash`, `hash`, `partial_cmp`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`, `hash`, `hash`, `partial_cmp`
 
 enum AcaoPendente { envia, grava, cria, renomeia, move, copia, apaga }
 
@@ -370,10 +370,19 @@ class Espaco {
   final PlatformInt64 livre;
   final PlatformInt64 total;
 
-  const Espaco({required this.usado, required this.livre, required this.total});
+  /// Só do servidor.
+  final Resumo? resumo;
+
+  const Espaco({
+    required this.usado,
+    required this.livre,
+    required this.total,
+    this.resumo,
+  });
 
   @override
-  int get hashCode => usado.hashCode ^ livre.hashCode ^ total.hashCode;
+  int get hashCode =>
+      usado.hashCode ^ livre.hashCode ^ total.hashCode ^ resumo.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -382,7 +391,8 @@ class Espaco {
           runtimeType == other.runtimeType &&
           usado == other.usado &&
           livre == other.livre &&
-          total == other.total;
+          total == other.total &&
+          resumo == other.resumo;
 }
 
 enum EstadoLocal { soNaNuvem, noCache, fixado, local, esperandoEnvio }
@@ -811,6 +821,66 @@ class ResultadoLixeira {
           runtimeType == other.runtimeType &&
           feitos == other.feitos &&
           falhas == other.falhas;
+}
+
+/// O que há guardado, por seção. As contas são deste aparelho, que inclui o que
+/// ainda não subiu; os bytes de notas e obras, o último que o servidor contou.
+class Resumo {
+  final PlatformInt64 arquivos;
+  final PlatformInt64 bytesArquivos;
+  final PlatformInt64 notas;
+  final PlatformInt64 bytesNotas;
+  final PlatformInt64 bytesObras;
+  final PlatformInt64 obras;
+  final PlatformInt64 mangas;
+  final PlatformInt64 animes;
+  final PlatformInt64 filmes;
+  final PlatformInt64 series;
+
+  const Resumo({
+    required this.arquivos,
+    required this.bytesArquivos,
+    required this.notas,
+    required this.bytesNotas,
+    required this.bytesObras,
+    required this.obras,
+    required this.mangas,
+    required this.animes,
+    required this.filmes,
+    required this.series,
+  });
+
+  static Future<Resumo> default_() =>
+      PonteNucleo.instance.api.crateApiTiposResumoDefault();
+
+  @override
+  int get hashCode =>
+      arquivos.hashCode ^
+      bytesArquivos.hashCode ^
+      notas.hashCode ^
+      bytesNotas.hashCode ^
+      bytesObras.hashCode ^
+      obras.hashCode ^
+      mangas.hashCode ^
+      animes.hashCode ^
+      filmes.hashCode ^
+      series.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Resumo &&
+          runtimeType == other.runtimeType &&
+          arquivos == other.arquivos &&
+          bytesArquivos == other.bytesArquivos &&
+          notas == other.notas &&
+          bytesNotas == other.bytesNotas &&
+          bytesObras == other.bytesObras &&
+          obras == other.obras &&
+          mangas == other.mangas &&
+          animes == other.animes &&
+          filmes == other.filmes &&
+          series == other.series;
 }
 
 enum SentidoTransferencia { envio, recebimento }

@@ -7,6 +7,7 @@ import '../../casca/servidor_cartao.dart' show DesenhoServidor;
 import '../../casca/toque.dart' show Linha;
 import '../../comum/comum.dart';
 import '../../comum/confirma.dart';
+import '../../dados/servidor.dart';
 import '../../nucleo/nucleo.dart';
 import 'pecas.dart';
 
@@ -98,10 +99,9 @@ class _TelaServidorState extends State<TelaServidor> {
     valueListenable: widget.fonte,
     builder: (_, e, _) {
       final s = _conta.sessao;
-      final endereco = s == null ? null : Uri.tryParse(s.servidor);
       final linhas = [
         if (s != null) ...[
-          ('Endereço', endereco == null || endereco.host.isEmpty ? s.servidor : endereco.host),
+          ('Endereço', LojaServidor.endereco(s.servidor)),
           ('Usuário', s.usuario),
         ],
         if (_situacao case final x?) ('Versão do servidor', x.versao),

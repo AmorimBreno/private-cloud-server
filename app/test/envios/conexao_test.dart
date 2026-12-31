@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meu_drive/casca/casca.dart';
 import 'package:meu_drive/dados/conexao.dart';
@@ -136,6 +137,14 @@ void main() {
     await m.toca(RegExp('Sem conexão desde'));
     await m.assenta();
     expect(t.getSize(find.byType(PainelSemConexao)).width, 218);
+    // só gira para quem pediu, e para sozinho
+    expect(m.conexao.trabalhando, isFalse);
+    expect(t.binding.hasScheduledFrame, isFalse);
+    unawaited(m.conexao.tenta());
+    expect(m.conexao.trabalhando, isTrue);
+    await t.pump(const Duration(milliseconds: 100));
+    await t.pump(const Duration(seconds: 1));
+    expect(m.conexao.trabalhando, isFalse);
     await m.nucleo.sincronia.ligaRede(true);
     await m.assenta();
     expect(m.conexao.rede, Rede.ligada);

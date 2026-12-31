@@ -10,9 +10,10 @@ import 'ponte/api.dart' as r;
 import 'ponte/api/tipos.dart' as r;
 import 'ponte/frb_generated.dart';
 
-/// A mesma do `pubspec.yaml` (há um teste que confere). O servidor a mostra em
+/// A do instalador, dada ao compilar com `--dart-define=VERSAO=`; sem ela, a do
+/// `pubspec.yaml` (há um teste que confere). O servidor a mostra em
 /// Aparelhos e a compara para dizer se há versão nova.
-const versaoDoApp = '0.1.0';
+const versaoDoApp = String.fromEnvironment('VERSAO', defaultValue: '0.1.0');
 
 /// Abre o núcleo de verdade. [pasta] guarda banco, cache e miniaturas; sem ela,
 /// a pasta de dados do app. [biblioteca] só interessa aos testes.
@@ -214,7 +215,26 @@ class _Arquivos implements Arquivos {
   @override
   Future<Espaco> espaco(String fonte) async {
     final e = await _erros(() => _p.espaco(fonte: fonte));
-    return Espaco(usado: e.usado, livre: e.livre, total: e.total);
+    final x = e.resumo;
+    return Espaco(
+      usado: e.usado,
+      livre: e.livre,
+      total: e.total,
+      resumo: x == null
+          ? null
+          : Resumo(
+              arquivos: x.arquivos,
+              bytesArquivos: x.bytesArquivos,
+              notas: x.notas,
+              bytesNotas: x.bytesNotas,
+              obras: x.obras,
+              bytesObras: x.bytesObras,
+              mangas: x.mangas,
+              animes: x.animes,
+              filmes: x.filmes,
+              series: x.series,
+            ),
+    );
   }
 
   @override
@@ -340,9 +360,6 @@ class _Cache implements CacheArquivos {
   @override
   Future<void> fixa(String item, bool fixado) => _erros(() => _n._p.fixa(item: item, fixado: fixado));
 
-  // TODO(nucleo): o Rust ainda não lista os fixados nem fixa pastas.
-  @override
-  Future<List<ItemArquivo>> fixados() async => const [];
   @override
   Future<List<ItemArquivo>> fixados() async => (await _erros(_n._p.fixados)).map(_item).toList();
   @override
@@ -431,7 +448,6 @@ class _Conta implements Conta {
     final s = await _erros(() => _n._p.situacao(servidor: servidor));
     return SituacaoServidor(endereco: s.endereco, nome: s.nome, versao: s.versao, temDono: s.temDono);
   }
-
 
   Future<Sessao> _entra(bool nova, String servidor, String usuario, String senha, String aparelho) async => _sessao(
     await _erros(() => _n._p.entra(nova: nova, servidor: servidor, usuario: usuario, senha: senha, aparelho: aparelho)),
