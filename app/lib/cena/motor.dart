@@ -116,6 +116,17 @@ class MotorEstante {
   /// Chegou outra lista de fora.
   void trocaObras(List<Obra> novas) {
     if (identical(novas, _obras)) return;
+    final so = _soMudaram(_obras, novas);
+    if (so != null) {
+      _obras = novas;
+      if (so.isEmpty) return;
+      aberta.trocaObras(novas, so);
+      geral.trocaObras(novas, so);
+      return _repassa([
+        for (final (a, o) in so)
+          if (!a.mesmaLeitura(o)) a,
+      ], so.any((p) => p.$1.volumes != p.$2.volumes));
+    }
     final antes = {for (final o in _obras) o.id: o};
     _obras = novas;
     aberta.trocaObras(novas);
@@ -133,14 +144,28 @@ class MotorEstante {
     _repassa(mudaram, mudou);
   }
 
+  /// O que mudou entre duas listas com as mesmas obras na mesma ordem; `null`
+  /// se são listas diferentes.
+  static List<(Obra, Obra)>? _soMudaram(List<Obra> a, List<Obra> b) {
+    if (a.length != b.length) return null;
+    final r = <(Obra, Obra)>[];
+    for (var i = 0; i < a.length; i++) {
+      if (identical(a[i], b[i])) continue;
+      if (a[i].id != b[i].id || r.length > 40) return null;
+      r.add((a[i], b[i]));
+    }
+    return r;
+  }
+
   /// Uma obra mudou pela mão de quem lê, aqui na prateleira aberta.
   void muda(Obra depois) {
     final i = _obras.indexWhere((o) => o.id == depois.id);
     if (i < 0) return;
     final antes = _obras[i];
     _obras = [..._obras]..[i] = depois;
-    aberta.trocaObras(_obras);
-    geral.trocaObras(_obras);
+    final so = [(antes, depois)];
+    aberta.trocaObras(_obras, so);
+    geral.trocaObras(_obras, so);
     _repassa([if (!antes.mesmaLeitura(depois)) antes], false);
     aoMudar?.call(antes, depois);
   }
@@ -163,6 +188,16 @@ class MotorEstante {
     geral.apressa();
     aberta.ordena(geral.fileiras());
     _geracaoDaAberta = geral.geracao;
+  }
+
+  /// Com a estante parada, já deixa a fileira pronta para o mergulho.
+  void adianta() {
+    if (_modo == ModoEstante.estante &&
+        !voando &&
+        !geral.arrastando &&
+        _geracaoDaAberta != geral.geracao) {
+      _ordena();
+    }
   }
 
   void trocaFiltro(FiltroEstante f) {

@@ -246,6 +246,8 @@ class _Botoes extends StatelessWidget {
                         color: em ? Cores.tinta : Cores.sobre,
                       ),
                       child: OverflowBox(
+                        minWidth: 0,
+                        minHeight: 0,
                         maxWidth: 36,
                         child: Icone(
                           Icones.lixo,

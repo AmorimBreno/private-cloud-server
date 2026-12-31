@@ -9,8 +9,11 @@ import 'obra.dart';
 
 /// Busca a capa de verdade de uma obra (ou de um volume), já decodificada com
 /// mais ou menos [largura] pixels. `null` se não há: fica a arte provisória.
-typedef CapaReal =
-    Future<ui.Image?> Function(Obra obra, int volume, int largura);
+typedef CapaReal = Future<ui.Image?> Function(
+  Obra obra,
+  int volume,
+  int largura,
+);
 
 /// Um pedaço de folha com a arte de um lado do livro.
 class Arte {
@@ -43,6 +46,7 @@ class _Guarda {
   final List<Arte?> artes = List.filled(6, null);
   final List<ui.Image?> reais = List.filled(6, null);
   int procuradas = 0;
+  bool comCapa = false;
 
   bool vale(Obra o) =>
       identical(o, obra) ||
@@ -166,13 +170,15 @@ class Capas {
       return false;
     }
     final t = Stopwatch()..start(), limiteUs = ms * 1000;
-    const larga = 2040;
-    var x = 1, y = 1, linha = 0, maxX = 0;
+    // Os pixels por vez também têm teto: a folha vira textura neste quadro.
+    const larga = 2040, teto = 700000;
+    var x = 1, y = 1, linha = 0, maxX = 0, area = 0;
     final r = ui.PictureRecorder(), c = ui.Canvas(r);
     final feitos = <(_Pedido, int, int)>[];
     var resta = false;
     for (final p in _pedidos) {
-      if (feitos.isNotEmpty && t.elapsedMicroseconds > limiteUs) {
+      if (feitos.isNotEmpty &&
+          (area + p.w * p.h > teto || t.elapsedMicroseconds > limiteUs)) {
         resta = true;
         break;
       }
@@ -192,6 +198,7 @@ class Capas {
       _desenha(c, p);
       c.restore();
       feitos.add((p, x, y));
+      area += p.w * p.h;
       x += p.w + 2;
       maxX = math.max(maxX, x);
       linha = math.max(linha, p.h);
@@ -269,6 +276,7 @@ class Capas {
     switch (LadoDaArte.values[p.vaga % 3]) {
       case LadoDaArte.capa:
         final real = p.g.reais[p.vaga];
+        p.g.comCapa = real != null;
         if (real != null) {
           _enche(c, real, fora);
           real.dispose();
@@ -279,7 +287,8 @@ class Capas {
         _capa(c, o, w, h, cor);
       case LadoDaArte.fatia:
         final a = p.g.artes[p.vaga - 2] ?? p.g.artes[p.vaga == 2 ? 3 : 0];
-        if (a == null) return _fundo(c, fora, cor);
+        // De lado, letra vira risco: só a capa de verdade se espreme.
+        if (a == null || !p.g.comCapa) return _fundo(c, fora, cor);
         final im = a.imagem;
         c.drawImageRect(
           im,
@@ -379,7 +388,9 @@ class Capas {
         altura: 1.15,
       );
       final y = h - w * .1 - a.height;
-      if (y > w * .1 + titulo.height + w * .05) a.paint(c, ui.Offset(w * .09, y));
+      if (y > w * .1 + titulo.height + w * .05) {
+        a.paint(c, ui.Offset(w * .09, y));
+      }
       a.dispose();
     }
     titulo.dispose();

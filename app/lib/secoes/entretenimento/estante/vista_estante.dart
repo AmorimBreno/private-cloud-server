@@ -265,6 +265,7 @@ class _VistaEstanteState extends State<VistaEstante>
     _ja = false;
     final mexe = m.passo(math.min(ms, 48));
     _olhaSeta();
+    if (!mexe || m.soEnfeites) m.adianta();
     if (mexe) return;
     _relogio.stop();
     _parouEm = _tempo.elapsedMilliseconds;

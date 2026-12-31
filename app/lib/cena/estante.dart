@@ -261,10 +261,10 @@ class Estante {
   // ---------- composição
 
   /// Troca os dados das obras sem mexer na ordem.
-  void trocaObras(List<Obra> obras) {
+  void trocaObras(List<Obra> obras, [List<(Obra, Obra)>? so]) {
     final ficam = <String>{};
-    for (final o in obras) {
-      ficam.add(o.id);
+    for (final o in so == null ? obras : so.map((p) => p.$2)) {
+      if (so == null) ficam.add(o.id);
       final it = _porId[o.id];
       if (it == null || (it.obra.volumes ?? 1) != (o.volumes ?? 1)) {
         _porId[o.id] = ItemFila(o);
@@ -275,7 +275,7 @@ class Estante {
         }
       }
     }
-    if (ficam.length != _porId.length) {
+    if (so == null && ficam.length != _porId.length) {
       _porId.removeWhere((k, _) => !ficam.contains(k));
     }
   }
@@ -639,7 +639,8 @@ class Estante {
           .._k1 = b._k0;
         continue;
       }
-      if (b.j == 0) {
+      // A janela pode começar no meio de uma coleção comprida.
+      if (b.j == 0 || s == i0) {
         it.a = folga.x * it.abre * suave(1 - (it.indice - p).abs());
       }
       b.a =

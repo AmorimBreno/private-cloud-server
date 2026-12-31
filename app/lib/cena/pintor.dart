@@ -30,23 +30,20 @@ class PintorDeCena {
   int faces = 0;
 
   static final ui.Paint _luzTampo = ui.Paint()
-    ..shader = ui.Gradient.linear(
-      ui.Offset.zero,
-      const ui.Offset(0, 1),
-      const [ui.Color(0x00ffffff), ui.Color(0xf2ffffff)],
-    );
+    ..shader = ui.Gradient.linear(ui.Offset.zero, const ui.Offset(0, 1), const [
+      ui.Color(0x00ffffff),
+      ui.Color(0xf2ffffff),
+    ]);
   static final ui.Paint _luzBorda = ui.Paint()
-    ..shader = ui.Gradient.linear(
-      ui.Offset.zero,
-      const ui.Offset(0, 1),
-      const [ui.Color(0xffffffff), ui.Color(0x8cffffff)],
-    );
+    ..shader = ui.Gradient.linear(ui.Offset.zero, const ui.Offset(0, 1), const [
+      ui.Color(0xffffffff),
+      ui.Color(0x8cffffff),
+    ]);
   static final ui.Paint _clarao = ui.Paint()
-    ..shader = ui.Gradient.radial(
-      const ui.Offset(.5, .6),
-      .5,
-      const [ui.Color(0xf2ffffff), ui.Color(0x00ffffff)],
-    );
+    ..shader = ui.Gradient.radial(const ui.Offset(.5, .6), .5, const [
+      ui.Color(0xf2ffffff),
+      ui.Color(0x00ffffff),
+    ]);
   final ui.Paint _tintaFoto = ui.Paint()
     ..filterQuality = ui.FilterQuality.medium;
   static const _um = ui.Rect.fromLTWH(0, 0, 1, 1);
@@ -222,7 +219,10 @@ class PintorDeCena {
     if (w < 1 || h < 1) return;
     final r = ui.PictureRecorder();
     final c = ui.Canvas(r)
-      ..scale(w / (t.width * (1 + 2 * folgaX)), h / (t.height * (1 + folgaY + folgaB)))
+      ..scale(
+        w / (t.width * (1 + 2 * folgaX)),
+        h / (t.height * (1 + folgaY + folgaB)),
+      )
       ..translate(t.width * folgaX, t.height * folgaY);
     n.pinta(c, e);
     final p = r.endRecording(), velha = f.imagem;

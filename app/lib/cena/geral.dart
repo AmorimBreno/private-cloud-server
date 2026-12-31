@@ -500,14 +500,28 @@ class EstanteGeral {
   double get _passoB => _em + bordaGeral + u;
   double get _passoR => _entrePrateleiras + _passoB;
 
+  /// Uma coleção mais larga que a prateleira mostra os volumes em volta do que
+  /// se está lendo; a prateleira aberta tem todos.
+  (int, int) _volumesQueCabem(Obra o, bool capa) {
+    final n = o.volumes;
+    if (n == null) return (0, 0);
+    final c = _corpo(o, o.volumeAtual.clamp(1, n));
+    final frente = capa ? _largDeCapa(c) + 8 : 0;
+    final av = largTampo - 2 * _mg;
+    final m = ((av - frente) / (c.grossura + _entreVolumes)).floor();
+    if (m >= n) return (1, n);
+    final q = math.max(1, m), de = (c.volume - q ~/ 2).clamp(1, n - q + 1);
+    return (de, de + q - 1);
+  }
+
   Grupo<_Lugar> _gFila(List<(Obra, bool)> lista) {
     var x = 0.0;
     Obra? ult;
     var ultFrente = false;
     final its = <_Lugar>[];
     for (final (o, capa) in lista) {
-      final n = o.volumes;
-      for (var v = n == null ? 0 : 1; v <= (n ?? 0); v++) {
+      final (de, ate) = _volumesQueCabem(o, capa);
+      for (var v = de; v <= ate; v++) {
         final c = _corpo(o, v), frente = capa && (v == 0 || v == o.volumeAtual);
         final w = frente ? _largDeCapa(c) : c.grossura;
         if (ult != null) {
@@ -742,7 +756,7 @@ class EstanteGeral {
         final soma = List.filled(n, 0.0);
         for (var i = 0; i < gs.length; i++) {
           final k = r[i];
-          if (k != null && k < n) soma[k] += gs[i].w + vaoGrupos;
+          if (k != null && k < n) soma[k] += math.min(gs[i].w, av) + vaoGrupos;
         }
         for (final g in pg) {
           soma[math.min(g.k, n - 1)] += g.w + vaoGrupos;
@@ -776,7 +790,7 @@ class EstanteGeral {
         }
       }
       if (!ok || (l == null && n > 1)) {
-        final ws = [for (final g in gs) g.w];
+        final ws = [for (final g in gs) math.min(g.w, av)];
         final m0 = menosLinhas(ws, av, vaoGrupos);
         for (var m = m0; ; m++) {
           List<int?> t = reparte(ws, m, vaoGrupos);
@@ -1270,6 +1284,10 @@ class EstanteGeral {
       h.faz();
     }
     if (_horas.isNotEmpty) mexe = true;
+    if (brilhos.isNotEmpty) {
+      _brilha(ms);
+      mexe = true;
+    }
     if (_leva != null) {
       _arrasto(ms);
       mexe = true;
@@ -1348,6 +1366,8 @@ class EstanteGeral {
   List<double> sonda() => [
     s, v, _af, _vf, _sobe, _freio, _larga, _aperto.x, alvoS, //
   ];
+  @visibleForTesting
+  Corpo? corpo(String chave) => _corpos[chave];
   @visibleForTesting
   List<double>? sondaCorpo(String chave) {
     final b = _corpos[chave]?._v;
@@ -2462,13 +2482,26 @@ class EstanteGeral {
   // ---------- as obras mudaram
 
   /// Troca a lista de obras. Quem mudou anda para o lugar novo.
-  void trocaObras(List<Obra> novas) {
+  /// A lista nova. [so]: já se sabe que só estas mudaram, e nenhuma chegou ou
+  /// foi embora.
+  void trocaObras(List<Obra> novas, [List<(Obra, Obra)>? so]) {
     if (identical(novas, _obras)) return;
-    final antes = Map.of(_porId);
-    _guarda(novas);
-    var compor = novas.length != antes.length;
+    final antes = so != null
+        ? {for (final (a, _) in so) a.id: a}
+        : Map.of(_porId);
+    if (so != null && so.every((p) => p.$1.situacao == p.$2.situacao)) {
+      _obras = novas;
+      for (final (a, o) in so) {
+        _porId[o.id] = o;
+        final l = _porSituacao[o.situacao]!, i = l.indexOf(a);
+        if (i >= 0) l[i] = o;
+      }
+    } else {
+      _guarda(novas);
+    }
+    var compor = so == null && novas.length != antes.length;
     String? chegou, terminou;
-    for (final o in novas) {
+    for (final o in so == null ? novas : so.map((p) => p.$2)) {
       final a = antes[o.id];
       if (a == null) {
         compor = true;
@@ -2541,6 +2574,22 @@ class EstanteGeral {
 
   /// Livros com o reflexo de comemoração passando, e há quanto tempo.
   final List<(Corpo, double)> brilhos = [];
+
+  static const _curvaDoBrilho = Cubic(.3, 0, .3, 1);
+
+  void _brilha(double ms) {
+    for (var j = 0; j < brilhos.length; j++) {
+      final (c, t0) = brilhos[j];
+      final t = t0 + ms, k = (t - 60) / 620;
+      if (k >= 1 || !c.deCapa) {
+        c.brilho = -99;
+        brilhos.removeAt(j--);
+        continue;
+      }
+      if (k > 0) c.brilho = -.37 + 2.12 * _curvaDoBrilho.transform(k);
+      brilhos[j] = (c, t);
+    }
+  }
 
   String _daVez(Obra o) =>
       o.volumes == null ? o.id : '${o.id}:${o.volumeAtual}';
@@ -2621,6 +2670,7 @@ class EstanteGeral {
     final c =
         _corpos[volume == 0 ? id : '$id:$volume'] ??
         _corpos[id] ??
+        _corpos['$id:${_porId[id]?.volumeAtual}'] ??
         _corpos['$id:1'];
     _frs.clear();
     _idas.clear();

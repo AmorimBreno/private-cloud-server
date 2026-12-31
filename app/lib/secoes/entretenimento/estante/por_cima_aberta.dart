@@ -407,8 +407,8 @@ class _LeituraState extends State<_Leitura> {
                   hoje: widget.hoje,
                   aoMudar: _muda,
                 ),
-                Situacao.fila => _comeca(u),
-                Situacao.fim => _feito(u),
+                Situacao.fila => _noAlto(_comeca(u)),
+                Situacao.fim => _noAlto(_feito(u)),
               },
             ),
       ],
@@ -416,6 +416,14 @@ class _LeituraState extends State<_Leitura> {
   }
 
   static final _apagado = figtree(15, peso: 500, cor: Cores.apagado);
+
+  static Widget _noAlto(Widget linha) => Align(
+    alignment: Alignment.topCenter,
+    child: Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: SizedBox(height: 40, child: linha),
+    ),
+  );
 
   Widget _comeca(Obra o) => Row(
     mainAxisAlignment: MainAxisAlignment.center,
@@ -426,6 +434,7 @@ class _LeituraState extends State<_Leitura> {
         texto: 'Começar',
         tipo: TipoBotao.escuro,
         altura: 40,
+        largura: 106,
         aoTocar: () {
           final v = (m.aberta.foco!.volumeAlvo).round() + 1;
           _muda(
@@ -587,6 +596,9 @@ class _LendoState extends State<_Lendo> {
   late final MolaSolta _rp = MolaSolta(260, 32, o.pagina / o.paginas);
   final MolaSolta _ra = MolaSolta(260, 30), _gira = MolaSolta(210, 24);
   final FocusNode _fita = FocusNode(debugLabel: 'fita');
+
+  /// O foco veio de um clique: sem contorno até a primeira tecla.
+  bool _peloDedo = false;
   final FocusNode _numero = FocusNode(debugLabel: 'número da página');
   bool _digita = false, _sobre = false;
   int? _val;
@@ -661,6 +673,7 @@ class _LendoState extends State<_Lendo> {
 
   void _pega(PointerDownEvent e) {
     if (e.buttons & kPrimaryButton == 0) return;
+    _peloDedo = true;
     _fita.requestFocus();
     final x = e.localPosition.dx, d = x - 5 - (_r - 10) * _rp.x;
     _folga = d.abs() < 17 ? d : 0;
@@ -685,6 +698,7 @@ class _LendoState extends State<_Lendo> {
 
   KeyEventResult _tecla(FocusNode _, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;
+    if (_peloDedo) setState(() => _peloDedo = false);
     final d = switch (e.logicalKey) {
       LogicalKeyboardKey.arrowRight || LogicalKeyboardKey.arrowUp => 1,
       LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.arrowDown => -1,
@@ -987,6 +1001,7 @@ class _LendoState extends State<_Lendo> {
             borderRadius: BorderRadius.circular(8),
             border:
                 _fita.hasPrimaryFocus &&
+                    !_peloDedo &&
                     FocusManager.instance.highlightMode ==
                         FocusHighlightMode.traditional
                 ? Border.all(color: Cores.tinta, width: 2)
