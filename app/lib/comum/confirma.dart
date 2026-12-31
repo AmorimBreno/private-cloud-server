@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../movimento/pecas/base.dart';
-import '../movimento/transicao.dart';
 import 'cores.dart';
 import 'interacao.dart';
 import 'superficie.dart';
