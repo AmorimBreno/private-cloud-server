@@ -898,7 +898,7 @@ async fn pasta_sempre_aqui() {
     let v = b.fixados().await.unwrap();
     assert_eq!((v.len(), v[0].id.as_str(), v[0].tamanho, v[0].estado), (1, pasta.as_str(), 1450, EstadoLocal::Fixado));
     // O que chega depois também desce, e o que é de fora continua fora.
-    let depois = envia("depois.bin".into(), &sub, 50).await;
+    let depois = envia(format!("{}.bin", novo()), &sub, 50).await;
     em_dia(&a).await;
     ate("o que chegou depois", 30, || async {
         b.tenta().await.unwrap();
@@ -915,7 +915,7 @@ async fn pasta_sempre_aqui() {
     assert_eq!((estado(&fora).await, estado(&direto).await, b.uso_cache().await.unwrap().arquivos), (EstadoLocal::SoNaNuvem, EstadoLocal::Fixado, 1500));
     // Quem sai da pasta deixa de estar fixado; soltar um só, dentro dela, não faz sentido.
     assert_eq!(b.fixa(direto.clone(), false).await.unwrap_err().codigo, CodigoErro::Recusado);
-    b.move_itens(SRV.into(), vec![depois.clone()], "".into()).await.unwrap();
+    assert!(b.move_itens(SRV.into(), vec![depois.clone()], "".into()).await.unwrap().falhas.is_empty());
     assert_eq!(b.uso_cache().await.unwrap().fixados, 1450);
 
     // Soltar a pasta libera, menos o que foi fixado à parte.
@@ -934,6 +934,7 @@ async fn pasta_sempre_aqui() {
     em_dia(&b).await;
     assert!(b.transferencias().await.unwrap().iter().all(|t| t.estado == EstadoTransferencia::Pronta));
     assert_eq!(estado(&dentro[0]).await, EstadoLocal::SoNaNuvem);
+    em_dia(&a).await;
     a.para_lixeira(SRV.into(), vec![pasta, fora, depois]).await.unwrap();
     em_dia(&a).await;
     a.fecha().await;
