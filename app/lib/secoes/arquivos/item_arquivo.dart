@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../casca/toque.dart' show PintorCaixa;
 import '../../comum/tipo.dart';
 import '../../comum/cores.dart';
 import '../../movimento/pecas/pecas.dart';
@@ -126,6 +127,7 @@ class LadrilhoArquivo extends StatelessWidget {
     required this.escolhido,
     this.cursor = false,
     this.nome,
+    this.marca,
   });
   final Nucleo nucleo;
   final ItemArquivo item;
@@ -133,6 +135,9 @@ class LadrilhoArquivo extends StatelessWidget {
 
   /// No lugar do nome: o campo de renomear.
   final Widget? nome;
+
+  /// Num círculo no canto da capa, como o sinal do servidor.
+  final Widget? marca;
 
   @override
   Widget build(BuildContext context) {
@@ -154,6 +159,19 @@ class LadrilhoArquivo extends StatelessWidget {
                   children: [
                     Previa(nucleo: nucleo, item: item, tamanho: t, raio: 8),
                     if (ext.isNotEmpty) Positioned(right: -6, bottom: 6, child: _Etiqueta(ext)),
+                    if (marca case final m?)
+                      Positioned(
+                        right: -8,
+                        top: -8,
+                        child: CustomPaint(
+                          painter: const PintorCaixa(
+                            raio: 13,
+                            fundo: Color(0xffffffff),
+                            sombra: Color.fromRGBO(30, 34, 50, .16),
+                          ),
+                          child: SizedBox.square(dimension: 26, child: Center(child: m)),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -237,6 +255,7 @@ class LinhaArquivo extends StatelessWidget {
     this.cursor = false,
     this.nome,
     this.envio,
+    this.marca,
   });
   final Nucleo nucleo;
   final ItemArquivo item;
@@ -245,6 +264,9 @@ class LinhaArquivo extends StatelessWidget {
 
   /// A pasta está recebendo: quantos já chegaram e quantos vêm.
   final (int, int)? envio;
+
+  /// Depois do tamanho.
+  final Widget? marca;
 
   static final _claro = figtree(13, cor: Cores.apagado);
   static final _normal = figtree(13, peso: 500), _forte = figtree(13, peso: 700);
@@ -307,6 +329,7 @@ class LinhaArquivo extends StatelessWidget {
               style: _claro,
             ),
           ),
+          if (marca case final m?) SizedBox(width: 24, child: Center(child: m)),
         ],
       ),
     ),

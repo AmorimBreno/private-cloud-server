@@ -33,6 +33,10 @@ abstract final class IconesEnvios {
   static final troca = _traco('Mudou de lugar', const [
     'M5 8.5h13M14.5 5L18 8.5 14.5 12M19 15.5H6M9.5 12L6 15.5 9.5 19',
   ]);
+  static final copia = _traco('Copiou', const [
+    'M10.5 8.5H17A2.5 2.5 0 0 1 19.5 11V17.5A2.5 2.5 0 0 1 17 20H10.5A2.5 2.5 0 0 1 8 17.5V11A2.5 2.5 0 0 1 10.5 8.500Z',
+    'M5 15.5A2 2 0 0 1 4.500 14V7A2.5 2.5 0 0 1 7 4.500H14A2 2 0 0 1 15.500 5',
+  ]);
   static final lixo = _traco('Apagou', const [
     'M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.2 10.5v5.5M13.8 10.5v5.5',
   ]);

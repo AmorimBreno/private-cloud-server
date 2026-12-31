@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 /// De onde vem o cartão do servidor. Quem liga o app ao servidor implementa.
@@ -43,6 +45,17 @@ class EstadoServidor {
   final int? titulos;
 
   bool get conectado => sinal > 0;
+
+  /// O mesmo servidor com a conexão que se sabe agora.
+  EstadoServidor ligado(bool sim) => EstadoServidor(
+    nome: nome,
+    sinal: sim ? math.max(sinal, 90) : 0,
+    usadoGb: usadoGb,
+    totalGb: totalGb,
+    arquivosGb: arquivosGb,
+    anotacoesGb: anotacoesGb,
+    entretenimentoGb: entretenimentoGb,
+  );
   int get barras => sinal >= 90
       ? 3
       : sinal >= 40

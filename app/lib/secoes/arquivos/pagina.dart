@@ -6,6 +6,7 @@ import '../../casca/casca.dart' show Aba;
 import '../../comum/cores.dart';
 import '../../comum/tipo.dart';
 import '../../dados/arquivos.dart';
+import '../../envios/so_no_servidor.dart';
 import '../../movimento/pecas/pecas.dart';
 import 'area.dart';
 import 'celula.dart';
@@ -195,7 +196,35 @@ class TelaArquivos extends State<PaginaDaAba> with TickerProviderStateMixin {
 
   void visualiza(ItemArquivo i, Rect? de) {
     unawaited(_loja.usou(i));
-    abreVisualizador(context, loja: _loja, item: i, lista: _q.lista, de: de ?? _ondeEsta(i), volta: _foco);
+    _abre(i, de ?? _ondeEsta(i));
+  }
+
+  /// Sem conexão, o que não está aqui oferece baixar; quando chega, abre.
+  void _abre(ItemArquivo i, Rect? de) {
+    final c = widget.secao.conexao;
+    if (c != null && c.fora(i)) {
+      return abreSoNoServidor(
+        context,
+        conexao: c,
+        item: i,
+        volta: _foco,
+        aoChegar: (i) {
+          if (mounted) _abre(i, null);
+        },
+      );
+    }
+    abreVisualizador(
+      context,
+      loja: _loja,
+      item: i,
+      lista: _q.lista,
+      de: de,
+      volta: _foco,
+      fora: c?.fora,
+      aoFora: (i) {
+        if (mounted) _abre(i, null);
+      },
+    );
   }
 
   Rect? _ondeEsta(ItemArquivo i) {

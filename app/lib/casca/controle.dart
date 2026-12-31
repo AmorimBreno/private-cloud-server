@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import 'aviso_servidor.dart';
 import 'paginas.dart';
 import 'secao.dart';
 import 'servidor.dart';
@@ -94,6 +95,7 @@ class ControleCasca extends ChangeNotifier {
     required this.servidor,
     this.extras = const [],
     this.envios,
+    this.aviso,
     int paginasVivas = 4,
   }) : assert(secoes.isNotEmpty) {
     abas.add(_aba = Aba._(_proxima++, secoes.first));
@@ -111,6 +113,10 @@ class ControleCasca extends ChangeNotifier {
 
   /// O botão que abre um painel, antes dos das [extras].
   final AcessoPainel? envios;
+
+  /// Sem conexão, fila saindo ou versões para escolher: muda o cartão do
+  /// servidor e o painel que ele abre.
+  final AcessoAviso? aviso;
   Iterable<Secao> get todas => secoes.followedBy(extras);
   final FonteServidor servidor;
   late final ControlePaginas paginas;

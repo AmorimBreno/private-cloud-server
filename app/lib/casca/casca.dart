@@ -19,6 +19,7 @@ import 'servidor_cartao.dart';
 import 'topo.dart';
 import 'troca.dart';
 
+export 'aviso_servidor.dart';
 export 'controle.dart';
 export 'janela.dart';
 export 'lateral.dart'
@@ -235,6 +236,14 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
     return KeyEventResult.ignored;
   }
 
+  /// O que o cartão diz na hora do toque decide o painel; aberto, ele não troca.
+  void _tocaServidor() {
+    if (_painel case final p? when p != _Painel.envios) return _abrePainel(p);
+    final a = _c.aviso?.aviso.value;
+    if (a?.aoTocar case final f?) return f();
+    _abrePainel(a == null ? _Painel.servidor : _Painel.aviso);
+  }
+
   void _abrePainel(_Painel p) {
     if (_painelSaindo) return;
     _menu.some();
@@ -383,10 +392,11 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
           ],
           CartaoServidor(
             fonte: _c.servidor,
+            aviso: _c.aviso?.aviso,
             miudo: _miudo,
             canto: _canto,
-            aberto: _painel == _Painel.servidor && !_painelSaindo,
-            aoTocar: () => _abrePainel(_Painel.servidor),
+            aberto: (_painel == _Painel.servidor || _painel == _Painel.aviso) && !_painelSaindo,
+            aoTocar: _tocaServidor,
           ),
         ],
       ),
@@ -458,12 +468,20 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
       top: 0,
       bottom: 12,
       width: math.min(
-        p == _Painel.envios ? _c.envios!.largura : 492,
+        switch (p) {
+          _Painel.envios => _c.envios!.largura,
+          _Painel.aviso => _c.aviso!.largura,
+          _Painel.servidor => 492,
+        },
         largura - (_c.recolhida ? 68 : 236) - 12,
       ),
       child: PainelDoPe(
         key: ValueKey(p),
-        rotulo: p == _Painel.envios ? _c.envios!.rotulo : _c.servidor.value.nome,
+        rotulo: switch (p) {
+          _Painel.envios => _c.envios!.rotulo,
+          _Painel.aviso => _c.aviso!.rotulo,
+          _Painel.servidor => _c.servidor.value.nome,
+        },
         saindo: _painelSaindo,
         aoFechar: () => _abrePainel(p),
         aoSumir: () {
@@ -473,9 +491,11 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
             _painelSaindo = false;
           });
         },
-        child: p == _Painel.envios
-            ? Builder(builder: _c.envios!.painel)
-            : PainelServidor(fonte: _c.servidor),
+        child: switch (p) {
+          _Painel.envios => Builder(builder: _c.envios!.painel),
+          _Painel.aviso => Builder(builder: _c.aviso!.painel),
+          _Painel.servidor => PainelServidor(fonte: _c.servidor),
+        },
       ),
     ),
   ];
@@ -517,7 +537,7 @@ class _CascaState extends State<Casca> with TickerProviderStateMixin {
   );
 }
 
-enum _Painel { servidor, envios }
+enum _Painel { servidor, envios, aviso }
 
 class _PintorFoto extends CustomPainter {
   _PintorFoto(this.foto, this.troca, this.tempo) : super(repaint: tempo);

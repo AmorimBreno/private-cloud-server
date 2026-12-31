@@ -9,8 +9,11 @@ import 'package:meu_drive/casca/casca.dart';
 import 'package:meu_drive/comum/comum.dart';
 import 'package:meu_drive/comum/icones_pe.dart';
 import 'package:meu_drive/dados/arquivos.dart';
+import 'package:meu_drive/dados/conexao.dart';
 import 'package:meu_drive/dados/envios.dart';
+import 'package:meu_drive/envios/aviso.dart';
 import 'package:meu_drive/envios/painel_envios.dart';
+import 'package:meu_drive/envios/sem_conexao.dart';
 import 'package:meu_drive/nucleo/nucleo_falso.dart';
 import 'package:meu_drive/secoes/arquivos/exemplos.dart';
 import 'package:meu_drive/secoes/arquivos/quadro.dart';
@@ -44,7 +47,9 @@ class Mesa {
   final NucleoFalso nucleo;
   late final loja = LojaArquivos(nucleo, agora: () => hoje);
   late final envios = LojaEnvios(nucleo);
-  late final secao = SecaoArquivos(loja, envios: envios);
+  late final conexao = LojaConexao(nucleo, agora: () => hoje);
+  late final secao = SecaoArquivos(loja, envios: envios, conexao: conexao);
+  final servidor = ValueNotifier(servidorExemplo);
   late final notas = SecaoFalsa('anotacoes', 'Anotações', Icones.nota);
   late final casca = ControleCasca(
     secoes: [
@@ -53,7 +58,13 @@ class Mesa {
       SecaoFalsa('entretenimento', 'Entretenimento', Icones.serie),
       SecaoFalsa('calendario', 'Calendário', Icones.evento),
     ],
-    servidor: ValueNotifier(servidorExemplo),
+    servidor: servidor,
+    aviso: AcessoAviso(
+      aviso: AvisoDaConexao(conexao),
+      rotulo: 'Conexão',
+      largura: PainelSemConexao.largura,
+      painel: (_) => PainelSemConexao(loja: conexao, servidor: servidor),
+    ),
     envios: AcessoPainel(
       rotulo: 'Envios',
       icone: IconesPe.envios,

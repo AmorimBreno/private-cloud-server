@@ -23,6 +23,8 @@ void abreVisualizador(
   required ListaArquivos lista,
   required FocusNode volta,
   Rect? de,
+  bool Function(ItemArquivo)? fora,
+  void Function(ItemArquivo)? aoFora,
 }) => abreCamada(
   context,
   rotulo: 'Visualização de ${item.nome}',
@@ -33,16 +35,25 @@ void abreVisualizador(
     lista: lista.pasta == item.pai && lista.busca.isEmpty ? lista : null,
     de: de,
     aoFechar: remove,
+    fora: fora,
+    aoFora: (i) {
+      remove();
+      aoFora?.call(i);
+    },
   ),
 );
 
 class Visualizador extends StatefulWidget {
-  const Visualizador({super.key, required this.loja, required this.item, this.lista, this.de, required this.aoFechar});
+  const Visualizador({super.key, required this.loja, required this.item, this.lista, this.de, required this.aoFechar, this.fora, this.aoFora});
   final LojaArquivos loja;
   final ItemArquivo item;
   final ListaArquivos? lista;
   final Rect? de;
   final VoidCallback aoFechar;
+
+  /// O arquivo não está neste aparelho e não há conexão: outra tela cuida.
+  final bool Function(ItemArquivo)? fora;
+  final void Function(ItemArquivo)? aoFora;
 
   @override
   State<Visualizador> createState() => _VisualizadorState();
@@ -115,7 +126,9 @@ class _VisualizadorState extends State<Visualizador> with TickerProviderStateMix
     if (_quantos < 2 || _saindo) return;
     final p = _lista.pastas, j = p + (_lugar + d) % _quantos;
     final x = (await _lista.faixa(j, j)).firstOrNull;
-    if (x != null && mounted) _mostra(x, j, d);
+    if (x == null || !mounted) return;
+    if (widget.fora?.call(x) ?? false) return widget.aoFora?.call(x);
+    _mostra(x, j, d);
   }
 
   void _mostra(ItemArquivo x, int j, int d) {

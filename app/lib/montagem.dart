@@ -8,11 +8,14 @@ import 'comum/icones_pe.dart';
 import 'dados/anexos.dart';
 import 'dados/anotacoes.dart';
 import 'dados/arquivos.dart';
+import 'dados/conexao.dart';
 import 'dados/entretenimento.dart';
 import 'dados/envios.dart';
 import 'dados/pdf_nota.dart';
 import 'dados/servidor.dart';
+import 'envios/aviso.dart';
 import 'envios/painel_envios.dart';
+import 'envios/sem_conexao.dart';
 import 'nucleo/nucleo.dart';
 import 'nucleo/nucleo_falso.dart';
 import 'secoes/arquivos/secao.dart';
@@ -69,10 +72,12 @@ class Montagem {
       ),
     );
     envios = LojaEnvios(nucleo);
+    conexao = LojaConexao(nucleo);
     arquivos = SecaoArquivos(
       LojaArquivos(nucleo, fonte: fonte),
       escolheArquivos: escolheArquivos,
       envios: envios,
+      conexao: conexao,
     );
     entretenimento = SecaoEntretenimento(
       LojaEntretenimento(nucleo),
@@ -103,6 +108,12 @@ class Montagem {
         largura: PainelEnvios.largura,
         painel: (_) => PainelEnvios(loja: envios),
         selo: envios.selo,
+      ),
+      aviso: AcessoAviso(
+        aviso: AvisoDaConexao(conexao),
+        rotulo: 'Conexão',
+        largura: PainelSemConexao.largura,
+        painel: (_) => PainelSemConexao(loja: conexao, servidor: servidor),
       ),
     );
     arquivos.liga(controle);
@@ -149,6 +160,7 @@ class Montagem {
 
   final Nucleo nucleo;
   late final LojaEnvios envios;
+  late final LojaConexao conexao;
   late final SecaoArquivos arquivos;
   late final SecaoAnotacoes anotacoes;
   late final SecaoEntretenimento entretenimento;
