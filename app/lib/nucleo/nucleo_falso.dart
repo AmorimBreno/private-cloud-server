@@ -452,6 +452,10 @@ class ArquivosFalsos implements Arquivos {
 
       tira(id);
       _avisa(fonte, i.pai);
+      if (_n.lixeira._voltaram.remove(id) case final velho?) {
+        _n.lixeira.semeados.add(velho);
+        _n.lixeira._avisos.add(null);
+      }
       return i;
     });
   });
@@ -746,6 +750,9 @@ class LixeiraFalsa implements Lixeira {
   /// Ids que [restaura] e [excluiDeVez] recusam.
   final Set<String> recusa = {};
 
+  /// Arquivos que voltaram: mandados de novo para a lixeira, reaparecem nela.
+  final _voltaram = <String, ItemLixeira>{};
+
   @override
   Future<ConteudoLixeira> lista() => _n._responde(
     () => ConteudoLixeira(
@@ -768,7 +775,17 @@ class LixeiraFalsa implements Lixeira {
     );
   });
   @override
-  Future<ResultadoLixeira> restaura(List<ItemLixeira> itens) => _tira(itens);
+  Future<ResultadoLixeira> restaura(List<ItemLixeira> itens) async {
+    final r = await _tira(itens), ok = r.feitos.toSet();
+    final voltam = [for (final i in itens) if (i.tipo == TipoLixo.arquivo && ok.contains(i.id)) i];
+    _voltaram.addAll({for (final i in voltam) i.id: i});
+    _n.semeia([
+      for (final i in voltam)
+        ItemArquivo(fonte: Arquivos.servidor, id: i.id, pai: '', nome: i.nome, tipo: i.item, tamanho: i.tamanho, mudadoEm: i.apagadoEm, hash: i.hash, estilo: i.estilo),
+    ]);
+    if (voltam.isNotEmpty) _n.arquivos._avisa(Arquivos.servidor, '');
+    return r;
+  }
   @override
   Future<ResultadoLixeira> excluiDeVez(List<ItemLixeira> itens) => _tira(itens);
   @override
