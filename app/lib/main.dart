@@ -9,6 +9,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'casca/casca.dart';
 import 'comum/comum.dart';
 import 'dados/anexos.dart';
+import 'entrar/porta.dart';
 import 'montagem.dart';
 import 'nucleo/nucleo.dart';
 import 'secoes/calendario/avisos.dart';
@@ -62,6 +63,10 @@ Future<void> main(List<String> args) async {
     MeuDrive(
       controle: m.controle,
       janela: janela,
+      // Dados de exemplo e pasta deste PC não têm conta.
+      entrada: args.contains('--mostra') || opcao('pasta') != null
+          ? null
+          : m.nucleo,
       porCima: (casca) => DropTarget(
         enable: true,
         onDragEntered: (d) => _soArquivos(m, () => m.arquivos.sobrevoa(d.globalPosition)),
@@ -92,15 +97,24 @@ class MeuDrive extends StatelessWidget {
     required this.controle,
     required this.janela,
     this.porCima,
+    this.entrada,
   });
   final ControleCasca controle;
   final Janela janela;
   final Widget Function(Widget casca)? porCima;
 
+  /// Com ele, sem sessão a tela de entrar vem antes da casca.
+  final Nucleo? entrada;
+
   @override
   Widget build(BuildContext context) {
     final casca = Casca(controle: controle, janela: janela);
-    return _Raiz(porCima?.call(casca) ?? casca);
+    final app = porCima?.call(casca) ?? casca;
+    return _Raiz(
+      entrada == null
+          ? app
+          : PortaDeEntrada(nucleo: entrada!, janela: janela, child: app),
+    );
   }
 }
 
