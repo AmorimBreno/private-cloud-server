@@ -141,11 +141,16 @@ class _JanelaState extends State<JanelaPorCima> with TickerProviderStateMixin {
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      ExcludeFocus(
-        excluding: widget.aberta,
-        child: ExcludeSemantics(
+      // a página parada: nada anima atrás da foto e o que estava aberto sobre
+      // ela (menu, busca, dica) se fecha
+      TickerMode(
+        enabled: !widget.aberta,
+        child: ExcludeFocus(
           excluding: widget.aberta,
-          child: RepaintBoundary(key: _pagina, child: widget.fundo),
+          child: ExcludeSemantics(
+            excluding: widget.aberta,
+            child: RepaintBoundary(key: _pagina, child: widget.fundo),
+          ),
         ),
       ),
       if (_naTela)

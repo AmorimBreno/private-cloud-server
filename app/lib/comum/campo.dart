@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart' show cupertinoDesktopTextSelectionHandleControls;
 import 'package:flutter/widgets.dart';
 
 import 'cores.dart';
@@ -89,7 +88,7 @@ class _CampoTextoState extends State<CampoTexto>
                 cursorWidth: 1,
                 backgroundCursorColor: Cores.icone2,
                 selectionColor: const Color.fromRGBO(22, 24, 29, .18),
-                selectionControls: cupertinoDesktopTextSelectionHandleControls,
+                selectionControls: emptyTextSelectionControls,
                 rendererIgnoresPointer: true,
                 onChanged: widget.aoMudar,
                 onSubmitted: widget.aoEnviar,

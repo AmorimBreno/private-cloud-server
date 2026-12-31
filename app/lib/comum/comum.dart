@@ -11,6 +11,7 @@ export 'campo.dart';
 export 'cores.dart';
 export 'dica.dart';
 export 'estrelas.dart';
+export 'icones.dart';
 export 'interacao.dart';
 export 'interruptor.dart';
 export 'janela.dart';

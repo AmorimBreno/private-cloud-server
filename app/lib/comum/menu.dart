@@ -354,7 +354,7 @@ class ItemMenu extends StatelessWidget {
                     ),
                     if (visto) ...[
                       const Spacer(),
-                      const Traco(Tracos.certo, tamanho: 17, grossura: 2.3),
+                      Traco(Tracos.certo, tamanho: 17, grossura: 2.3),
                     ],
                   ],
                 ),

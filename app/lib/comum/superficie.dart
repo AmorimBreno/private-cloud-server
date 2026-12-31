@@ -5,25 +5,14 @@ import 'package:flutter/widgets.dart';
 
 import 'cores.dart';
 
-/// Sombra de `box-shadow`: sigma = desfoque / 2.
+/// Sombra de `box-shadow` (sigma = desfoque / 2, como no CSS).
 BoxShadow sombraCss(double y, double desfoque, double alfa, [Color? cor]) =>
-    _SombraCss(y, desfoque / 2, (cor ?? Cores.sombra).withValues(alpha: alfa));
-
-class _SombraCss extends BoxShadow {
-  const _SombraCss(double y, this.sigma, Color cor)
-    : super(color: cor, offset: const Offset(0, 0), blurRadius: 0),
-      dy = y;
-  final double sigma;
-  final double dy;
-  @override
-  Offset get offset => Offset(0, dy);
-  @override
-  double get blurSigma => sigma;
-  @override
-  Paint toPaint() => Paint()
-    ..color = color
-    ..maskFilter = MaskFilter.blur(BlurStyle.normal, sigma);
-}
+    BoxShadow(
+      color: (cor ?? Cores.sombra).withValues(alpha: alfa),
+      offset: Offset(0, y),
+      // o inverso de Shadow.convertRadiusToSigma
+      blurRadius: desfoque > 1 ? (desfoque / 2 - .5) / .57735 : 0,
+    );
 
 /// Sombra só por fora da caixa, como no CSS: embaixo de um fundo translúcido
 /// ela escureceria o vidro.
@@ -91,7 +80,7 @@ class Vidro extends SingleChildRenderObjectWidget {
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderVidro()..veste(this, BackdropGroup.of(context)?.backdropKey);
+      _RenderVidro(this)..veste(this, BackdropGroup.of(context)?.backdropKey);
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) =>
@@ -102,7 +91,8 @@ class Vidro extends SingleChildRenderObjectWidget {
 }
 
 class _RenderVidro extends RenderProxyBox {
-  late Vidro _v;
+  _RenderVidro(this._v);
+  Vidro _v;
   BackdropKey? _chave;
   Listenable? _repinta;
 

@@ -1,4 +1,3 @@
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -370,7 +369,21 @@ class _CampoBuscaState extends State<CampoBusca> with TickerProviderStateMixin {
                 Builder(
                   builder: (context) {
                     _capas[i] = context;
-                    return SizedBox(width: 32, child: r.capa);
+                    return SizedBox(
+                      width: 32,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(5),
+                          boxShadow: [
+                            sombraCss(2, 5, .2, const Color(0xff141828)),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(5),
+                          child: r.capa,
+                        ),
+                      ),
+                    );
                   },
                 ),
               Expanded(
@@ -382,7 +395,11 @@ class _CampoBuscaState extends State<CampoBusca> with TickerProviderStateMixin {
                       r.titulo,
                       style: figtree(14, peso: 600, altura: 1.25),
                     ),
-                    Text(r.sub, style: figtree(12, cor: Cores.apagado)),
+                    // no design a segunda linha herda a altura do texto de 14
+                    Text(
+                      r.sub,
+                      style: figtree(12, cor: Cores.apagado, altura: 1.4),
+                    ),
                   ],
                 ),
               ),
