@@ -15,6 +15,7 @@ import 'dados/fechamento.dart';
 import 'dados/sistema.dart';
 import 'entrar/porta.dart';
 import 'montagem.dart';
+import 'movimento/assenta.dart';
 import 'nucleo/nucleo.dart';
 import 'secoes/calendario/avisos.dart';
 
@@ -24,6 +25,7 @@ import 'secoes/calendario/avisos.dart';
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   PaintingBinding.instance.imageCache.maximumSizeBytes = 40 << 20;
+  Assenta.liga();
   String? opcao(String nome) => args
       .where((a) => a.startsWith('--$nome='))
       .map((a) => a.substring(nome.length + 3))
