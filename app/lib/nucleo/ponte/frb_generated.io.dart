@@ -53,6 +53,15 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  AcaoPendente dco_decode_acao_pendente(dynamic raw);
+
+  @protected
+  AlvoLixeira dco_decode_alvo_lixeira(dynamic raw);
+
+  @protected
+  Aparelho dco_decode_aparelho(dynamic raw);
+
+  @protected
   AvisoConta dco_decode_aviso_conta(dynamic raw);
 
   @protected
@@ -65,6 +74,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   AvisoPonte dco_decode_aviso_ponte(dynamic raw);
 
   @protected
+  AvisoVersao dco_decode_aviso_versao(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
@@ -75,6 +87,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   AvisoPasta dco_decode_box_autoadd_aviso_pasta(dynamic raw);
+
+  @protected
+  AvisoVersao dco_decode_box_autoadd_aviso_versao(dynamic raw);
 
   @protected
   Documento dco_decode_box_autoadd_documento(dynamic raw);
@@ -104,6 +119,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   Transferencia dco_decode_box_autoadd_transferencia(dynamic raw);
 
   @protected
+  VersaoNova dco_decode_box_autoadd_versao_nova(dynamic raw);
+
+  @protected
   CampoOrdem dco_decode_campo_ordem(dynamic raw);
 
   @protected
@@ -114,6 +132,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   Conflito dco_decode_conflito(dynamic raw);
+
+  @protected
+  ConteudoLixeira dco_decode_conteudo_lixeira(dynamic raw);
 
   @protected
   Documento dco_decode_documento(dynamic raw);
@@ -137,6 +158,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   EstadoTransferencia dco_decode_estado_transferencia(dynamic raw);
 
   @protected
+  double dco_decode_f_64(dynamic raw);
+
+  @protected
   Falha dco_decode_falha(dynamic raw);
 
   @protected
@@ -152,7 +176,16 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   ItemArquivo dco_decode_item_arquivo(dynamic raw);
 
   @protected
+  ItemLixeira dco_decode_item_lixeira(dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<AlvoLixeira> dco_decode_list_alvo_lixeira(dynamic raw);
+
+  @protected
+  List<Aparelho> dco_decode_list_aparelho(dynamic raw);
 
   @protected
   List<Conflito> dco_decode_list_conflito(dynamic raw);
@@ -168,6 +201,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   List<ItemArquivo> dco_decode_list_item_arquivo(dynamic raw);
+
+  @protected
+  List<ItemLixeira> dco_decode_list_item_lixeira(dynamic raw);
 
   @protected
   List<MudancaDocumento> dco_decode_list_mudanca_documento(dynamic raw);
@@ -206,6 +242,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   AvisoPasta? dco_decode_opt_box_autoadd_aviso_pasta(dynamic raw);
 
   @protected
+  AvisoVersao? dco_decode_opt_box_autoadd_aviso_versao(dynamic raw);
+
+  @protected
   Documento? dco_decode_opt_box_autoadd_documento(dynamic raw);
 
   @protected
@@ -230,6 +269,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   Transferencia? dco_decode_opt_box_autoadd_transferencia(dynamic raw);
 
   @protected
+  VersaoNova? dco_decode_opt_box_autoadd_versao_nova(dynamic raw);
+
+  @protected
   Ordem dco_decode_ordem(dynamic raw);
 
   @protected
@@ -239,16 +281,28 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   ResultadoItens dco_decode_resultado_itens(dynamic raw);
 
   @protected
+  ResultadoLixeira dco_decode_resultado_lixeira(dynamic raw);
+
+  @protected
   SentidoTransferencia dco_decode_sentido_transferencia(dynamic raw);
 
   @protected
   Sessao dco_decode_sessao(dynamic raw);
 
   @protected
+  SituacaoServidor dco_decode_situacao_servidor(dynamic raw);
+
+  @protected
+  TipoAparelho dco_decode_tipo_aparelho(dynamic raw);
+
+  @protected
   TipoFonte dco_decode_tipo_fonte(dynamic raw);
 
   @protected
   TipoItem dco_decode_tipo_item(dynamic raw);
+
+  @protected
+  TipoLixo dco_decode_tipo_lixo(dynamic raw);
 
   @protected
   Transferencia dco_decode_transferencia(dynamic raw);
@@ -267,6 +321,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   UsoCache dco_decode_uso_cache(dynamic raw);
+
+  @protected
+  VersaoNova dco_decode_versao_nova(dynamic raw);
 
   @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
@@ -298,6 +355,15 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  AcaoPendente sse_decode_acao_pendente(SseDeserializer deserializer);
+
+  @protected
+  AlvoLixeira sse_decode_alvo_lixeira(SseDeserializer deserializer);
+
+  @protected
+  Aparelho sse_decode_aparelho(SseDeserializer deserializer);
+
+  @protected
   AvisoConta sse_decode_aviso_conta(SseDeserializer deserializer);
 
   @protected
@@ -308,6 +374,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   AvisoPonte sse_decode_aviso_ponte(SseDeserializer deserializer);
+
+  @protected
+  AvisoVersao sse_decode_aviso_versao(SseDeserializer deserializer);
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
@@ -322,6 +391,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   AvisoPasta sse_decode_box_autoadd_aviso_pasta(SseDeserializer deserializer);
+
+  @protected
+  AvisoVersao sse_decode_box_autoadd_aviso_versao(SseDeserializer deserializer);
 
   @protected
   Documento sse_decode_box_autoadd_documento(SseDeserializer deserializer);
@@ -355,6 +427,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   );
 
   @protected
+  VersaoNova sse_decode_box_autoadd_versao_nova(SseDeserializer deserializer);
+
+  @protected
   CampoOrdem sse_decode_campo_ordem(SseDeserializer deserializer);
 
   @protected
@@ -365,6 +440,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   Conflito sse_decode_conflito(SseDeserializer deserializer);
+
+  @protected
+  ConteudoLixeira sse_decode_conteudo_lixeira(SseDeserializer deserializer);
 
   @protected
   Documento sse_decode_documento(SseDeserializer deserializer);
@@ -390,6 +468,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   );
 
   @protected
+  double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
   Falha sse_decode_falha(SseDeserializer deserializer);
 
   @protected
@@ -405,7 +486,16 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   ItemArquivo sse_decode_item_arquivo(SseDeserializer deserializer);
 
   @protected
+  ItemLixeira sse_decode_item_lixeira(SseDeserializer deserializer);
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<AlvoLixeira> sse_decode_list_alvo_lixeira(SseDeserializer deserializer);
+
+  @protected
+  List<Aparelho> sse_decode_list_aparelho(SseDeserializer deserializer);
 
   @protected
   List<Conflito> sse_decode_list_conflito(SseDeserializer deserializer);
@@ -421,6 +511,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   List<ItemArquivo> sse_decode_list_item_arquivo(SseDeserializer deserializer);
+
+  @protected
+  List<ItemLixeira> sse_decode_list_item_lixeira(SseDeserializer deserializer);
 
   @protected
   List<MudancaDocumento> sse_decode_list_mudanca_documento(
@@ -471,6 +564,11 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   );
 
   @protected
+  AvisoVersao? sse_decode_opt_box_autoadd_aviso_versao(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Documento? sse_decode_opt_box_autoadd_documento(SseDeserializer deserializer);
 
   @protected
@@ -499,6 +597,11 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   );
 
   @protected
+  VersaoNova? sse_decode_opt_box_autoadd_versao_nova(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Ordem sse_decode_ordem(SseDeserializer deserializer);
 
   @protected
@@ -506,6 +609,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   ResultadoItens sse_decode_resultado_itens(SseDeserializer deserializer);
+
+  @protected
+  ResultadoLixeira sse_decode_resultado_lixeira(SseDeserializer deserializer);
 
   @protected
   SentidoTransferencia sse_decode_sentido_transferencia(
@@ -516,10 +622,19 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   Sessao sse_decode_sessao(SseDeserializer deserializer);
 
   @protected
+  SituacaoServidor sse_decode_situacao_servidor(SseDeserializer deserializer);
+
+  @protected
+  TipoAparelho sse_decode_tipo_aparelho(SseDeserializer deserializer);
+
+  @protected
   TipoFonte sse_decode_tipo_fonte(SseDeserializer deserializer);
 
   @protected
   TipoItem sse_decode_tipo_item(SseDeserializer deserializer);
+
+  @protected
+  TipoLixo sse_decode_tipo_lixo(SseDeserializer deserializer);
 
   @protected
   Transferencia sse_decode_transferencia(SseDeserializer deserializer);
@@ -538,6 +653,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   UsoCache sse_decode_uso_cache(SseDeserializer deserializer);
+
+  @protected
+  VersaoNova sse_decode_versao_nova(SseDeserializer deserializer);
 
   @protected
   void sse_encode_AnyhowException(
@@ -576,6 +694,15 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_acao_pendente(AcaoPendente self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_alvo_lixeira(AlvoLixeira self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_aparelho(Aparelho self, SseSerializer serializer);
+
+  @protected
   void sse_encode_aviso_conta(AvisoConta self, SseSerializer serializer);
 
   @protected
@@ -589,6 +716,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   void sse_encode_aviso_ponte(AvisoPonte self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_aviso_versao(AvisoVersao self, SseSerializer serializer);
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
@@ -608,6 +738,12 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   @protected
   void sse_encode_box_autoadd_aviso_pasta(
     AvisoPasta self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_aviso_versao(
+    AvisoVersao self,
     SseSerializer serializer,
   );
 
@@ -654,6 +790,12 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_versao_nova(
+    VersaoNova self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_campo_ordem(CampoOrdem self, SseSerializer serializer);
 
   @protected
@@ -664,6 +806,12 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   void sse_encode_conflito(Conflito self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_conteudo_lixeira(
+    ConteudoLixeira self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_documento(Documento self, SseSerializer serializer);
@@ -696,6 +844,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   );
 
   @protected
+  void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
   void sse_encode_falha(Falha self, SseSerializer serializer);
 
   @protected
@@ -711,7 +862,19 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   void sse_encode_item_arquivo(ItemArquivo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_item_lixeira(ItemLixeira self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_alvo_lixeira(
+    List<AlvoLixeira> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_aparelho(List<Aparelho> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_conflito(List<Conflito> self, SseSerializer serializer);
@@ -731,6 +894,12 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   @protected
   void sse_encode_list_item_arquivo(
     List<ItemArquivo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_item_lixeira(
+    List<ItemLixeira> self,
     SseSerializer serializer,
   );
 
@@ -798,6 +967,12 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_aviso_versao(
+    AvisoVersao? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_documento(
     Documento? self,
     SseSerializer serializer,
@@ -840,6 +1015,12 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_versao_nova(
+    VersaoNova? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_ordem(Ordem self, SseSerializer serializer);
 
   @protected
@@ -855,6 +1036,12 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   );
 
   @protected
+  void sse_encode_resultado_lixeira(
+    ResultadoLixeira self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_sentido_transferencia(
     SentidoTransferencia self,
     SseSerializer serializer,
@@ -864,10 +1051,22 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
   void sse_encode_sessao(Sessao self, SseSerializer serializer);
 
   @protected
+  void sse_encode_situacao_servidor(
+    SituacaoServidor self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tipo_aparelho(TipoAparelho self, SseSerializer serializer);
+
+  @protected
   void sse_encode_tipo_fonte(TipoFonte self, SseSerializer serializer);
 
   @protected
   void sse_encode_tipo_item(TipoItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tipo_lixo(TipoLixo self, SseSerializer serializer);
 
   @protected
   void sse_encode_transferencia(Transferencia self, SseSerializer serializer);
@@ -886,6 +1085,9 @@ abstract class PonteNucleoApiImplPlatform extends BaseApiImpl<PonteNucleoWire> {
 
   @protected
   void sse_encode_uso_cache(UsoCache self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_versao_nova(VersaoNova self, SseSerializer serializer);
 }
 
 // Section: wire_class

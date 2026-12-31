@@ -26,6 +26,8 @@ pub enum Aviso {
     Transferencia(Transferencia),
     Sincronia(EstadoSincronia),
     Conta(Option<Sessao>),
+    Lixeira,
+    Versao { id: String, parte: f64 },
 }
 
 const PASTAS_VIGIADAS: usize = 6;
@@ -58,10 +60,15 @@ pub struct Nucleo {
     pub(crate) fins: broadcast::Sender<(String, Res<()>)>,
     pub(crate) previas: Semaphore,
     contada: Mutex<Option<Sessao>>,
+    pub(crate) versao: crate::atualizacoes::Baixando,
 }
 
 impl Nucleo {
     pub async fn abre(pasta: &Path) -> Res<Arc<Nucleo>> {
+        Self::abre_versao(pasta, crate::cliente::VERSAO_APP).await
+    }
+
+    pub async fn abre_versao(pasta: &Path, versao: &str) -> Res<Arc<Nucleo>> {
         std::fs::create_dir_all(pasta)?;
         let banco = Arc::new(Banco::abre(&pasta.join("dados.db"))?);
         let (fontes, limite_minis) = banco
@@ -75,7 +82,7 @@ impl Nucleo {
             })
             .await?;
         let minis = Miniaturas::novas(&pasta.join("miniaturas.db"), limite_minis.unwrap_or(LIMITE_PADRAO))?;
-        let cliente = Cliente::novo(banco.clone(), Cofre::novo(pasta)).await?;
+        let cliente = Cliente::novo(banco.clone(), Cofre::novo(pasta), versao).await?;
         let sessao = cliente.sessao();
         let n = Arc::new_cyclic(|eu| Nucleo {
             banco,
@@ -103,6 +110,7 @@ impl Nucleo {
             fins: broadcast::channel(64).0,
             previas: Semaphore::new(4),
             contada: Mutex::new(sessao),
+            versao: Default::default(),
         });
         n.arruma().await?;
         n.conta_estado(|_| ()).await;
@@ -182,6 +190,9 @@ impl Nucleo {
         self.ja.notify_one();
         Ok(s)
     }
+    pub async fn situacao(&self, servidor: String) -> Res<SituacaoServidor> {
+        self.cliente.situacao(&servidor).await
+    }
     pub async fn sai(&self) -> Res<()> {
         self.cliente.sai().await?;
         for a in self.ativas.lock().unwrap().values() {
@@ -203,10 +214,8 @@ impl Nucleo {
     pub async fn tenta(&self) -> Res<()> {
         self.banco
             .escreve(|t| {
-                t.execute_batch(
-                    "UPDATE fila SET estado='espera',tentativas=0,erro=NULL,corpo=NULL,base=NULL,op_id=lower(hex(randomblob(16))) WHERE estado='recusada';
-                     UPDATE transferencias SET estado='fila',tentativas=0,erro=NULL WHERE estado='falhou';",
-                )?;
+                crate::fila::tenta_de_novo(t)?;
+                t.execute("UPDATE transferencias SET estado='fila',tentativas=0,erro=NULL WHERE estado='falhou'", [])?;
                 Ok(())
             })
             .await?;
@@ -239,7 +248,11 @@ impl Nucleo {
         for m in &mudancas {
             por.entry(m.colecao.clone()).or_default().push(m.id.clone());
         }
+        let some = mudancas.iter().any(|m| m.corpo.is_none() && matches!(crate::traducao::entidade(&m.colecao), Some(e) if e != "media_entry"));
         self.banco.escreve(move |t| documentos::lote(t, &mudancas)).await?;
+        if some {
+            self.avisa(Aviso::Lixeira);
+        }
         for (colecao, ids) in por {
             let ids = if ids.len() > 200 { vec![] } else { ids };
             self.avisa(Aviso::Documentos { colecao, ids, de_fora: false });
@@ -422,6 +435,7 @@ impl Nucleo {
                 })
                 .await?;
             self.solta_itens(linhas, lixo);
+            self.avisa(Aviso::Lixeira);
             r
         } else {
             self.no_disco(&fonte, move |l| l.para_lixeira(&ids)).await?
@@ -478,6 +492,9 @@ impl Nucleo {
         let (nome, hash, com_previa, caminho): (String, Option<String>, bool, Option<String>) = self
             .banco
             .le(move |c| {
+                if let Some(h) = crate::lixeira::previa(c, &id)? {
+                    return Ok((String::new(), Some(h), true, None));
+                }
                 Ok(c.query_row(
                     "SELECT nome,hash,com_previa,coalesce((SELECT caminho FROM cache WHERE no=n.id),(SELECT caminho FROM transferencias WHERE no=n.id AND sentido='envio' AND n.conteudo_meu=1))
                      FROM nos n WHERE id=?1 AND apagado=0",

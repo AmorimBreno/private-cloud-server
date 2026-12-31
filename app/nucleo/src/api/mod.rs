@@ -35,8 +35,9 @@ pub fn prepara() {}
 pub struct Ponte(Arc<crate::Nucleo>);
 
 impl Ponte {
-    pub async fn abre(pasta: String) -> Res<Ponte> {
-        faz(async move { crate::Nucleo::abre(std::path::Path::new(&pasta)).await }).await.map(Ponte)
+    /// `versao`: a do app, que o servidor mostra em Aparelhos e usa para dizer se há outra.
+    pub async fn abre(pasta: String, versao: String) -> Res<Ponte> {
+        faz(async move { crate::Nucleo::abre_versao(std::path::Path::new(&pasta), &versao).await }).await.map(Ponte)
     }
     pub async fn fecha(&self) -> Res<()> {
         let n = self.0.clone();
@@ -56,6 +57,8 @@ impl Ponte {
                 A::Transferencia(t) => AvisoPonte { transferencia: Some(t), ..vazio },
                 A::Sincronia(e) => AvisoPonte { sincronia: Some(e), ..vazio },
                 A::Conta(sessao) => AvisoPonte { conta: Some(AvisoConta { sessao }), ..vazio },
+                A::Lixeira => AvisoPonte { lixeira: true, ..vazio },
+                A::Versao { id, parte } => AvisoPonte { versao: Some(AvisoVersao { id, parte }), ..vazio },
             });
         });
     }
@@ -235,5 +238,57 @@ impl Ponte {
     pub async fn sai(&self) -> Res<()> {
         let n = self.0.clone();
         faz(async move { n.sai().await }).await
+    }
+    pub async fn situacao(&self, servidor: String) -> Res<SituacaoServidor> {
+        let n = self.0.clone();
+        faz(async move { n.situacao(servidor).await }).await
+    }
+
+    pub async fn lixeira(&self) -> Res<ConteudoLixeira> {
+        let n = self.0.clone();
+        faz(async move { n.lixeira().await }).await
+    }
+    pub async fn restaura_lixo(&self, itens: Vec<AlvoLixeira>) -> Res<ResultadoLixeira> {
+        let n = self.0.clone();
+        faz(async move { n.restaura_lixo(itens).await }).await
+    }
+    pub async fn exclui_lixo(&self, itens: Vec<AlvoLixeira>) -> Res<ResultadoLixeira> {
+        let n = self.0.clone();
+        faz(async move { n.exclui_lixo(itens).await }).await
+    }
+    pub async fn esvazia_lixeira(&self) -> Res<()> {
+        let n = self.0.clone();
+        faz(async move { n.esvazia_lixeira().await }).await
+    }
+
+    pub async fn aparelhos(&self) -> Res<Vec<Aparelho>> {
+        let n = self.0.clone();
+        faz(async move { n.aparelhos().await }).await
+    }
+    pub async fn renomeia_aparelho(&self, id: String, nome: String) -> Res<Aparelho> {
+        let n = self.0.clone();
+        faz(async move { n.renomeia_aparelho(id, nome).await }).await
+    }
+    pub async fn desconecta_aparelho(&self, id: String) -> Res<()> {
+        let n = self.0.clone();
+        faz(async move { n.desconecta_aparelho(id).await }).await
+    }
+
+    pub async fn procura_versao(&self) -> Res<Option<VersaoNova>> {
+        let n = self.0.clone();
+        faz(async move { n.procura_versao().await }).await
+    }
+    /// O andamento vem nos avisos; termina quando o instalador está no lugar.
+    pub async fn baixa_versao(&self, id: String) -> Res<()> {
+        let n = self.0.clone();
+        faz(async move { n.baixa_versao(id).await }).await
+    }
+    #[frb(sync)]
+    pub fn para_versao(&self) {
+        self.0.para_versao();
+    }
+    pub async fn instalador(&self, id: String) -> Res<Option<String>> {
+        let n = self.0.clone();
+        faz(async move { n.instalador(id).await }).await
     }
 }

@@ -10,14 +10,18 @@ import 'ponte/api.dart' as r;
 import 'ponte/api/tipos.dart' as r;
 import 'ponte/frb_generated.dart';
 
+/// A mesma do `pubspec.yaml` (há um teste que confere). O servidor a mostra em
+/// Aparelhos e a compara para dizer se há versão nova.
+const versaoDoApp = '0.1.0';
+
 /// Abre o núcleo de verdade. [pasta] guarda banco, cache e miniaturas; sem ela,
 /// a pasta de dados do app. [biblioteca] só interessa aos testes.
-Future<Nucleo> abreNucleo({String? pasta, String? biblioteca}) async {
+Future<Nucleo> abreNucleo({String? pasta, String? biblioteca, String versao = versaoDoApp}) async {
   if (!PonteNucleo.instance.initialized) {
     await PonteNucleo.init(externalLibrary: biblioteca == null ? null : ExternalLibrary.open(biblioteca));
   }
   final onde = pasta ?? (await getApplicationSupportDirectory()).path;
-  final n = NucleoRust._(await _erros(() => r.Ponte.abre(pasta: onde)));
+  final n = NucleoRust._(await _erros(() => r.Ponte.abre(pasta: onde, versao: versao)));
   await n._comeca();
   return n;
 }
@@ -56,11 +60,11 @@ class NucleoRust implements Nucleo {
   @override
   late final conta = _Conta(this);
   @override
-  late final lixeira = _Lixeira();
+  late final lixeira = _Lixeira(this);
   @override
-  late final aparelhos = _Aparelhos();
+  late final aparelhos = _Aparelhos(this);
   @override
-  late final atualizacoes = _Atualizacoes();
+  late final atualizacoes = _Atualizacoes(this);
 
   Future<void> _comeca() async {
     _escuta = _p.escuta().listen(_avisos.add);
@@ -364,7 +368,16 @@ class _Sincronia implements Sincronia {
   @override
   Future<List<MudancaPendente>> pendentes() async => [
     for (final m in await _erros(_n._p.pendentes))
-      MudancaPendente(id: m.id, descricao: m.descricao, em: _data(m.em), tentativas: m.tentativas, erro: m.erro),
+      MudancaPendente(
+        id: m.id,
+        acao: AcaoPendente.values[m.acao.index],
+        nome: m.nome,
+        onde: m.onde,
+        descricao: m.descricao,
+        em: _data(m.em),
+        tentativas: m.tentativas,
+        erro: m.erro,
+      ),
   ];
   @override
   Future<List<Conflito>> conflitos() async => [
@@ -378,6 +391,9 @@ class _Sincronia implements Sincronia {
         doServidor: _mapa(c.doServidor),
         em: _data(c.em),
         copia: c.copia,
+        minhaEm: c.minhaEm == null ? null : _data(c.minhaEm!),
+        doServidorEm: c.doServidorEm == null ? null : _data(c.doServidorEm!),
+        aparelho: c.aparelho,
       ),
   ];
   @override
@@ -404,7 +420,11 @@ class _Conta implements Conta {
       .map((c) => c!.sessao == null ? null : _sessao(c.sessao!));
 
   @override
-  Future<SituacaoServidor> situacao(String servidor) async => throw _falta;
+  Future<SituacaoServidor> situacao(String servidor) async {
+    final s = await _erros(() => _n._p.situacao(servidor: servidor));
+    return SituacaoServidor(endereco: s.endereco, nome: s.nome, versao: s.versao, temDono: s.temDono);
+  }
+
 
   Future<Sessao> _entra(bool nova, String servidor, String usuario, String senha, String aparelho) async => _sessao(
     await _erros(() => _n._p.entra(nova: nova, servidor: servidor, usuario: usuario, senha: senha, aparelho: aparelho)),
@@ -427,36 +447,117 @@ class _Conta implements Conta {
   Future<void> sai() => _erros(_n._p.sai);
 }
 
-// TODO(nucleo): o Rust ainda não fala destas rotas.
-const _falta = ErroNucleo(CodigoErro.recusado, 'Ainda não disponível.');
+ResultadoLixeira _lixo(r.ResultadoLixeira v) =>
+    ResultadoLixeira(feitos: v.feitos, falhas: {for (final f in v.falhas) f.id: _erro(f.erro)});
 
 class _Lixeira implements Lixeira {
+  _Lixeira(this._n);
+  final NucleoRust _n;
+
+  List<r.AlvoLixeira> _alvos(List<ItemLixeira> itens) => [
+    for (final i in itens) r.AlvoLixeira(id: i.id, tipo: r.TipoLixo.values[i.tipo.index]),
+  ];
+
   @override
-  Future<ConteudoLixeira> lista() async => throw _falta;
+  Future<ConteudoLixeira> lista() async {
+    final c = await _erros(_n._p.lixeira);
+    return ConteudoLixeira(
+      itens: [
+        for (final i in c.itens)
+          ItemLixeira(
+            id: i.id,
+            tipo: TipoLixo.values[i.tipo.index],
+            nome: i.nome,
+            item: TipoItem.values[i.item.index],
+            tamanho: i.tamanho,
+            apagadoEm: _data(i.apagadoEm),
+            somaEm: _data(i.somaEm),
+            onde: i.onde,
+            hash: i.hash,
+          ),
+      ],
+      bytes: c.bytes,
+      dias: c.dias,
+      daRede: c.daRede,
+    );
+  }
+
   @override
-  Future<ResultadoLixeira> restaura(List<ItemLixeira> itens) async => throw _falta;
+  Future<ResultadoLixeira> restaura(List<ItemLixeira> itens) async =>
+      _lixo(await _erros(() => _n._p.restauraLixo(itens: _alvos(itens))));
   @override
-  Future<ResultadoLixeira> excluiDeVez(List<ItemLixeira> itens) async => throw _falta;
+  Future<ResultadoLixeira> excluiDeVez(List<ItemLixeira> itens) async =>
+      _lixo(await _erros(() => _n._p.excluiLixo(itens: _alvos(itens))));
   @override
-  Future<void> esvazia() async => throw _falta;
+  Future<void> esvazia() => _erros(_n._p.esvaziaLixeira);
   @override
-  Stream<void> observa() => const Stream.empty();
+  Stream<void> observa() => _n._avisos.stream.where((a) => a.lixeira).map((_) {});
 }
 
+Aparelho _aparelho(r.Aparelho a) => Aparelho(
+  id: a.id,
+  nome: a.nome,
+  tipo: TipoAparelho.values[a.tipo.index],
+  vistoEm: _data(a.vistoEm),
+  este: a.este,
+  versao: a.versao,
+);
+
 class _Aparelhos implements Aparelhos {
+  _Aparelhos(this._n);
+  final NucleoRust _n;
+
   @override
-  Future<List<Aparelho>> lista() async => throw _falta;
+  Future<List<Aparelho>> lista() async => (await _erros(_n._p.aparelhos)).map(_aparelho).toList();
   @override
-  Future<Aparelho> renomeia(String id, String nome) async => throw _falta;
+  Future<Aparelho> renomeia(String id, String nome) async =>
+      _aparelho(await _erros(() => _n._p.renomeiaAparelho(id: id, nome: nome)));
   @override
-  Future<void> desconecta(String id) async => throw _falta;
+  Future<void> desconecta(String id) => _erros(() => _n._p.desconectaAparelho(id: id));
 }
 
 class _Atualizacoes implements Atualizacoes {
+  _Atualizacoes(this._n);
+  final NucleoRust _n;
+
   @override
-  Future<VersaoNova?> procura() async => null;
+  Future<VersaoNova?> procura() async {
+    final v = await _erros(_n._p.procuraVersao);
+    return v == null
+        ? null
+        : VersaoNova(id: v.id, versao: v.versao, bytes: v.bytes, novidades: v.novidades, obrigatoria: v.obrigatoria);
+  }
+
   @override
-  Stream<double> baixa(VersaoNova versao) => Stream.error(_falta);
+  Stream<double> baixa(VersaoNova versao) {
+    StreamSubscription<r.AvisoPonte>? anda;
+    var acabou = false;
+    late final StreamController<double> c;
+    c = StreamController<double>(
+      onListen: () async {
+        // O 1 só sai daqui, quando o instalador já está no lugar.
+        anda = _n._avisos.stream.listen((a) {
+          if (a.versao case final v? when v.id == versao.id && v.parte < 1 && !c.isClosed) c.add(v.parte);
+        });
+        try {
+          await _erros(() => _n._p.baixaVersao(id: versao.id));
+          acabou = true;
+          if (!c.isClosed) c.add(1);
+        } on ErroNucleo catch (e, pilha) {
+          acabou = true;
+          if (!c.isClosed) c.addError(e, pilha);
+        }
+        unawaited(anda?.cancel());
+        unawaited(c.close());
+      },
+      onCancel: () {
+        unawaited(anda?.cancel());
+        if (!acabou) _n._p.paraVersao();
+      },
+    );
+    return c.stream;
+  }
+
   @override
-  Future<String?> instalador(VersaoNova versao) async => null;
+  Future<String?> instalador(VersaoNova versao) => _erros(() => _n._p.instalador(id: versao.id));
 }

@@ -34,8 +34,12 @@ pub fn numero_do_tipo(t: TipoItem) -> i64 {
     TIPOS.iter().position(|x| *x == t).unwrap() as i64
 }
 
+pub fn tipo_do_numero(n: i64) -> TipoItem {
+    TIPOS[(n as usize).min(9)]
+}
+
 fn linha(l: &Row) -> rusqlite::Result<ItemArquivo> {
-    let tipo = TIPOS[(l.get::<_, i64>(3)? as usize).min(9)];
+    let tipo = tipo_do_numero(l.get(3)?);
     Ok(ItemArquivo {
         fonte: FONTE.into(),
         id: l.get(0)?,

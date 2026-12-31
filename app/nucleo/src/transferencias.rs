@@ -7,7 +7,7 @@ use crate::cliente::confere;
 use crate::erro::{erro, Erro, Res};
 use crate::nos::{self, FONTE, NO};
 use crate::nucleo::{Aviso, Nucleo};
-use crate::sincronia::{anota_conflito, aplica_evento, Mexeu};
+use crate::sincronia::{anota_conflito, aplica_evento, de_data, Deles, Mexeu};
 use crate::traducao::{self, Campos};
 use crate::{cache, fila, nomes};
 use base64::Engine;
@@ -28,6 +28,9 @@ use uuid::Uuid;
 
 const BLOCO: i64 = 16 << 20;
 const PEDACO: usize = 128 << 10;
+/// Ao trocar o conteúdo de um arquivo, o fim vai sozinho: conferir o servidor
+/// logo antes dele deixa só um instante para outro aparelho se meter no meio.
+const CAUDA: i64 = 64 << 10;
 const JUNTAS: usize = 2;
 const PARADO: Duration = Duration::from_secs(60);
 /// Até aqui o arquivo é copiado na hora, e a pessoa pode apagar o original.
@@ -64,8 +67,9 @@ pub struct Linha {
     destino: Option<String>,
     estado: String,
     erro: Option<String>,
+    base_versao: Option<i64>,
 }
-const COLUNAS: &str = "t.id,t.sentido='envio',t.no,t.nome,t.caminho,t.original_mudado,t.tamanho,t.feito,t.hash,t.url,t.base_hash,t.destino,t.estado,t.erro";
+const COLUNAS: &str = "t.id,t.sentido='envio',t.no,t.nome,t.caminho,t.original_mudado,t.tamanho,t.feito,t.hash,t.url,t.base_hash,t.destino,t.estado,t.erro,t.base_versao";
 
 fn linha(l: &Row) -> rusqlite::Result<Linha> {
     Ok(Linha {
@@ -83,8 +87,35 @@ fn linha(l: &Row) -> rusqlite::Result<Linha> {
         destino: l.get(11)?,
         estado: l.get(12)?,
         erro: l.get(13)?,
+        base_versao: l.get(14)?,
     })
 }
+
+/// O item no servidor, visto por quem está mandando um conteúdo novo para ele.
+enum La {
+    /// Já tem este conteúdo.
+    Nosso(Value),
+    /// Continua com o conteúdo de que a edição partiu, ou nem existe.
+    Base,
+    /// Outro aparelho mudou o conteúdo.
+    Outro(Value),
+}
+
+fn compara(l: &Linha, hash: &str, versao: Option<i64>, v: Value) -> La {
+    let mudou = match (v["blake3_hash"].as_str(), l.base_hash.as_deref()) {
+        (Some(h), _) if h == hash => return La::Nosso(v),
+        (Some(h), Some(b)) => h != b,
+        // Sem hash, o servidor ainda está processando: vale a versão de quando a edição começou.
+        (None, Some(_)) => v["version"].as_i64() != l.base_versao.or(versao),
+        (_, None) => l.base_versao.is_some() && v["version"].as_i64() != l.base_versao,
+    };
+    if mudou {
+        La::Outro(v)
+    } else {
+        La::Base
+    }
+}
+
 fn le(c: &Connection, id: &str) -> Res<Linha> {
     Ok(c.prepare_cached(&format!("SELECT {COLUNAS} FROM transferencias t WHERE id=?1"))?.query_row([id], linha)?)
 }
@@ -138,7 +169,13 @@ fn resume(de: &Path, para: Option<&Path>, parar: &CancellationToken) -> Res<Stri
 
 /// O conteúdo daqui passou à frente do servidor: marca o nó e põe o envio na fila.
 fn conteudo_mudou(t: &Connection, no: &str, caminho: &str, quando: i64, tamanho: i64) -> Res<Option<String>> {
-    let (nome, base, ja): (String, Option<String>, bool) = t.query_row("SELECT nome,hash,conteudo_meu FROM nos WHERE id=?1", [no], |l| Ok((l.get(0)?, l.get(1)?, l.get(2)?)))?;
+    // A base é o que estava neste aparelho, e não o último que se ouviu do servidor.
+    let (nome, base, ja, base_versao): (String, Option<String>, bool, Option<i64>) = t.query_row(
+        "SELECT nome,coalesce((SELECT hash FROM cache WHERE no=n.id),hash),conteudo_meu,remoto_versao FROM nos n WHERE id=?1",
+        [no],
+        |l| Ok((l.get(0)?, l.get(1)?, l.get(2)?, l.get(3)?)),
+    )?;
+    t.execute("UPDATE cache SET mudado=?2,tamanho=?3,hash=NULL WHERE no=?1", params![no, quando, tamanho])?;
     t.execute("UPDATE nos SET conteudo_meu=1,tamanho=?2,mudado_em=?3 WHERE id=?1", params![no, tamanho, agora()])?;
     let antiga: Option<String> = t
         .query_row(
@@ -151,12 +188,26 @@ fn conteudo_mudou(t: &Connection, no: &str, caminho: &str, quando: i64, tamanho:
     if antiga.is_none() {
         t.execute("DELETE FROM transferencias WHERE no=?1 AND sentido='envio'", [no])?;
         t.execute(
-            "INSERT INTO transferencias(id,sentido,no,nome,caminho,original_mudado,tamanho,base_hash,criado_em) VALUES(?1,'envio',?2,?3,?4,?5,?6,?7,?8)",
-            params![Uuid::now_v7().to_string(), no, nome, caminho, quando, tamanho, if ja { None } else { base }, agora()],
+            "INSERT INTO transferencias(id,sentido,no,nome,caminho,original_mudado,tamanho,base_hash,base_versao,criado_em) VALUES(?1,'envio',?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![Uuid::now_v7().to_string(), no, nome, caminho, quando, tamanho, if ja { None } else { base }, base_versao, agora()],
         )?;
     }
     fila::poe(t, fila::ENVIAR, NO, no, &format!("Enviar nova versão de {nome}"), false)?;
     Ok(antiga)
+}
+
+/// Se outro programa salvou este arquivo do cache e ninguém notou ainda, põe a
+/// edição na fila. Chamado antes de qualquer coisa que solte a cópia daqui.
+pub(crate) fn acode_editado(t: &Connection, no: &str) -> Res<()> {
+    let r: Option<(String, i64, i64)> = t
+        .prepare_cached("SELECT c.caminho,c.mudado,c.tamanho FROM cache c JOIN nos n ON n.id=c.no WHERE c.no=?1 AND c.mudado IS NOT NULL AND n.apagado=0")?
+        .query_row([no], |l| Ok((l.get(0)?, l.get(1)?, l.get(2)?)))
+        .optional()?;
+    let Some((caminho, quando, tamanho)) = r else { return Ok(()) };
+    match cache::mudado(Path::new(&caminho)) {
+        Some(m) if m != (quando, tamanho) => conteudo_mudou(t, no, &caminho, m.0, m.1).map(|_| ()),
+        _ => Ok(()),
+    }
 }
 
 impl Nucleo {
@@ -525,7 +576,6 @@ impl Nucleo {
             let (pai, antiga) = self
                 .banco
                 .escreve(move |t| {
-                    t.execute("UPDATE cache SET mudado=?2,tamanho=?3,hash=NULL WHERE no=?1", params![no, quando, tamanho])?;
                     let antiga = conteudo_mudou(t, &no, &caminho, quando, tamanho)?;
                     Ok((nos::item(t, &no)?.pai, antiga))
                 })
@@ -734,21 +784,25 @@ impl Nucleo {
         let url = match l.url.clone() {
             Some(u) => u,
             None => {
-                if let Some(s) = &sombra {
-                    match self.cliente.json(Method::GET, &format!("/api/v1/nodes/{}", l.no), None).await {
-                        Ok(v) if v["blake3_hash"] == hash.as_str() => return self.fecha_envio(l, hash, v).await,
-                        // Sem hash, o servidor ainda está processando: vale a versão.
-                        Ok(v) if l.base_hash.is_some() && if v["blake3_hash"].is_string() { v["blake3_hash"].as_str() != l.base_hash.as_deref() } else { v["version"].as_i64() != versao } => {
-                            l.hash = Some(hash);
-                            return self.divide(l, v).await;
-                        }
-                        Ok(_) => {}
-                        Err(e) if e.codigo == CodigoErro::NaoEncontrado => {}
-                        Err(e) => return Err(e),
+                l.hash = Some(hash.clone());
+                let feito = if let Some(s) = &sombra {
+                    match self.la(&l, &hash, versao).await? {
+                        La::Nosso(v) => return self.fecha_envio(l, hash, v).await,
+                        La::Outro(v) => return self.divide(l, v).await,
+                        La::Base => {}
                     }
-                    self.cria_envio(&l, s["name"].as_str().unwrap_or(&nome), s.get("parent_id").and_then(Value::as_str).unwrap_or("")).await?
+                    let base = l.base_versao.or(versao);
+                    self.cria_envio(&l, s["name"].as_str().unwrap_or(&nome), s.get("parent_id").and_then(Value::as_str).unwrap_or(""), base).await
                 } else {
-                    self.cria_envio(&l, &nome, &pai).await?
+                    self.cria_envio(&l, &nome, &pai, None).await
+                };
+                match feito {
+                    // O servidor recusou a versão de base: outro aparelho chegou antes.
+                    Err(e) if e.codigo == CodigoErro::Conflito && sombra.is_some() => {
+                        let v = self.cliente.json(Method::GET, &format!("/api/v1/nodes/{}", l.no), None).await?;
+                        return self.divide(l, v).await;
+                    }
+                    u => u?,
                 }
             }
         };
@@ -760,7 +814,19 @@ impl Nucleo {
                 self.larga_url(Some(url));
                 return Err(Erro::sem_conexao());
             }
-            let n = BLOCO.min(l.tamanho - onde);
+            let mut n = BLOCO.min(l.tamanho - onde);
+            if sombra.is_some() {
+                if onde + n == l.tamanho && n > CAUDA {
+                    n -= CAUDA;
+                }
+                if onde + n == l.tamanho {
+                    if let La::Outro(v) = self.la(&l, &hash, versao).await? {
+                        self.larga_url(Some(url));
+                        l.hash = Some(hash);
+                        return self.divide(l, v).await;
+                    }
+                }
+            }
             let monta = |_: &reqwest::Client| {
                 let mut f = std::fs::File::open(&caminho)?;
                 f.seek(SeekFrom::Start(onde as u64))?;
@@ -800,6 +866,13 @@ impl Nucleo {
             if let Some(v) = self.chegou(&l, &hash, versao).await? {
                 return self.fecha_envio(l, hash, v).await;
             }
+            if sombra.is_some() {
+                // Recebeu tudo e ficou com o de outro aparelho: guarda o nosso ao lado.
+                if let La::Outro(v) = self.la(&l, &hash, versao).await? {
+                    l.hash = Some(hash);
+                    return self.divide(l, v).await;
+                }
+            }
             tokio::time::sleep(Duration::from_millis(espera)).await;
             espera = (espera * 2).min(2000);
         }
@@ -808,11 +881,22 @@ impl Nucleo {
         Err(Erro::sem_conexao())
     }
 
-    async fn cria_envio(&self, l: &Linha, nome: &str, pai: &str) -> Res<String> {
+    async fn la(&self, l: &Linha, hash: &str, versao: Option<i64>) -> Res<La> {
+        match self.cliente.json(Method::GET, &format!("/api/v1/nodes/{}", l.no), None).await {
+            Ok(v) => Ok(compara(l, hash, versao, v)),
+            Err(e) if e.codigo == CodigoErro::NaoEncontrado => Ok(La::Base),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn cria_envio(&self, l: &Linha, nome: &str, pai: &str, base: Option<i64>) -> Res<String> {
         let b = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
         let mut m = format!("filename {},node_id {}", b(nome), b(&l.no));
         if !pai.is_empty() {
             m += &format!(",parent_id {}", b(pai));
+        }
+        if let Some(v) = base {
+            m += &format!(",base_version {}", b(&v.to_string()));
         }
         let u = self.cliente.endereco("/uploads/")?;
         let r = self
@@ -911,13 +995,14 @@ impl Nucleo {
                     cache::solta(t, &[l.no.clone()])?;
                     cache::guarda(t, &n, &caminho, l.hash.as_deref())?;
                 }
-                t.execute("UPDATE transferencias SET no=?2,nome=?3,caminho=?4,base_hash=NULL,url=NULL,feito=0 WHERE id=?1", params![l.id, n, nome, caminho])?;
+                t.execute("UPDATE transferencias SET no=?2,nome=?3,caminho=?4,base_hash=NULL,base_versao=NULL,url=NULL,feito=0 WHERE id=?1", params![l.id, n, nome, caminho])?;
                 fila::esquece_tipo(t, &l.no, fila::ENVIAR)?;
                 volta_ao_servidor(t, &l.no)?;
                 fila::poe(t, fila::ENVIAR, NO, &n, &format!("Enviar {nome}"), false)?;
                 let versao = |nome: &str, tamanho: i64, hash: Value| json!({ "nome": nome, "tamanho": tamanho, "hash": hash }).as_object().cloned().unwrap();
                 let (minha, deles) = (versao(&nome, l.tamanho, json!(l.hash)), versao(&i.nome, la["size_bytes"].as_i64().unwrap_or(0), la["blake3_hash"].clone()));
-                anota_conflito(t, "arquivos", &l.no, &i.nome, &minha, &deles, "deles", Some(&n))?;
+                let quem = Deles { em: de_data(la.get("updated_at")), aparelho: la["created_by_device_name"].as_str().map(str::to_string), aparelho_id: None };
+                anota_conflito(t, "arquivos", &l.no, &i.nome, (&minha, l.mudado), (&deles, &quem), "deles", Some(&n))?;
                 Ok(i.pai)
             })
             .await?;

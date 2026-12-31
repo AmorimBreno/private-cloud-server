@@ -222,9 +222,32 @@ pub struct EstadoSincronia {
     pub erro: Option<Erro>,
 }
 
+/// O que um servidor diz de si antes de alguém entrar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SituacaoServidor {
+    pub endereco: String,
+    pub nome: String,
+    pub versao: String,
+    pub tem_dono: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcaoPendente {
+    Envia,
+    Grava,
+    Cria,
+    Renomeia,
+    Move,
+    Copia,
+    Apaga,
+}
+
 #[derive(Debug, Clone)]
 pub struct MudancaPendente {
     pub id: String,
+    pub acao: AcaoPendente,
+    pub nome: String,
+    pub onde: String,
     pub descricao: String,
     pub em: i64,
     pub tentativas: i32,
@@ -248,6 +271,76 @@ pub struct Conflito {
     pub do_servidor: String,
     pub em: i64,
     pub copia: Option<String>,
+    pub minha_em: Option<i64>,
+    pub do_servidor_em: Option<i64>,
+    pub aparelho: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipoLixo {
+    Arquivo,
+    Nota,
+    Caderno,
+    Tabela,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemLixeira {
+    pub id: String,
+    pub tipo: TipoLixo,
+    pub nome: String,
+    pub item: TipoItem,
+    pub tamanho: i64,
+    pub apagado_em: i64,
+    pub soma_em: i64,
+    pub onde: String,
+    pub hash: Option<String>,
+    pub estilo: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ConteudoLixeira {
+    pub itens: Vec<ItemLixeira>,
+    pub bytes: i64,
+    pub dias: i32,
+    pub da_rede: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct AlvoLixeira {
+    pub id: String,
+    pub tipo: TipoLixo,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ResultadoLixeira {
+    pub feitos: Vec<String>,
+    pub falhas: Vec<Falha>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipoAparelho {
+    Computador,
+    Celular,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Aparelho {
+    pub id: String,
+    pub nome: String,
+    pub tipo: TipoAparelho,
+    pub visto_em: i64,
+    pub este: bool,
+    pub versao: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersaoNova {
+    pub id: String,
+    pub versao: String,
+    pub bytes: i64,
+    pub novidades: Vec<String>,
+    pub obrigatoria: bool,
 }
 
 /// Um aviso por vez: só um dos campos vem preenchido.
@@ -258,6 +351,15 @@ pub struct AvisoPonte {
     pub transferencia: Option<Transferencia>,
     pub sincronia: Option<EstadoSincronia>,
     pub conta: Option<AvisoConta>,
+    pub lixeira: bool,
+    pub versao: Option<AvisoVersao>,
+}
+
+/// Quanto já desceu de uma versão nova do app, de 0 a 1.
+#[derive(Debug, Clone)]
+pub struct AvisoVersao {
+    pub id: String,
+    pub parte: f64,
 }
 
 #[derive(Debug, Clone)]

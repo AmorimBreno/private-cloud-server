@@ -6,7 +6,7 @@ import 'modelos.dart';
 
 export 'imagem_miniatura.dart';
 export 'modelos.dart';
-export 'nucleo_rust.dart' show abreNucleo;
+export 'nucleo_rust.dart' show abreNucleo, versaoDoApp;
 
 abstract interface class Nucleo {
   Documentos get documentos;
@@ -137,7 +137,9 @@ abstract interface class Conta {
   Stream<Sessao?> observa();
 
   /// Quem atende neste endereço. Não precisa de conta. Falha com
-  /// [CodigoErro.semConexao] se ninguém responde.
+  /// [CodigoErro.semConexao] se ninguém responde, [CodigoErro.naoSuportado] se
+  /// quem responde não é um servidor destes e [CodigoErro.recusado] se o
+  /// endereço não serve. Num servidor antigo, a versão vem vazia.
   Future<SituacaoServidor> situacao(String servidor);
   Future<Sessao> entra({required String servidor, required String usuario, required String senha, required String aparelho});
 
