@@ -4,7 +4,8 @@ import 'package:flutter/widgets.dart';
 import '../../comum/campo.dart';
 import '../../comum/dica.dart';
 import '../../comum/tipo.dart';
-import '../../dados/arquivos.dart';
+import '../../dados/conexao.dart';
+import '../../envios/marca_item.dart';
 import '../../movimento/pecas/pecas.dart';
 import '../../vidro/pasta.dart';
 import '../item_pasta.dart';
@@ -33,7 +34,13 @@ class _CelulaState extends State<Celula> {
   PelePasta? _pele;
   ItemArquivo? _peleDe;
 
-  Listenable _ouve() => Listenable.merge([widget.quadro, widget.quadro.selecao, widget.secao.peles])
+  Listenable _ouve() => Listenable.merge([
+    widget.quadro,
+    widget.quadro.selecao,
+    widget.secao.peles,
+    widget.secao.envios?.pastas,
+    widget.secao.conexao?.marcas,
+  ])
     ..addListener(_mudou);
 
   @override
@@ -55,8 +62,15 @@ class _CelulaState extends State<Celula> {
       q.renomeando == x.$1,
       q.alvo == widget.indice,
       _peleAgora(x.$2),
+      _envio(x.$2),
+      _conexao?.fora(x.$2) ?? false,
+      _conexao?.espera(x.$2) ?? false,
     );
   }
+
+  LojaConexao? get _conexao => widget.secao.conexao;
+
+  (int, int)? _envio(ItemArquivo i) => i.ehPasta ? widget.secao.envios?.daPasta(i.id) : null;
 
   /// A pele só troca quando uma miniatura dela chegou.
   PelePasta? _peleAgora(ItemArquivo i) {
@@ -96,6 +110,8 @@ class _CelulaState extends State<Celula> {
     super.dispose();
   }
 
+  Widget? _marca(ItemArquivo i) => MarcaItem.tem(_conexao, i) ? MarcaItem(conexao: _conexao, item: i) : null;
+
   @override
   Widget build(BuildContext context) {
     final x = _item;
@@ -114,6 +130,8 @@ class _CelulaState extends State<Celula> {
         escolhido: escolhido || q.alvo == widget.indice,
         cursor: cursor,
         nome: campo,
+        envio: _envio(i),
+        marca: _marca(i),
       );
     } else if (i.ehPasta) {
       corpo = ItemPasta(
@@ -124,6 +142,8 @@ class _CelulaState extends State<Celula> {
         recebe: q.alvo == widget.indice,
         cursor: cursor,
         rotulo: campo,
+        envio: _envio(i),
+        aoVerEnvio: () => widget.secao.envios?.viuPasta(i.id),
       );
     } else {
       corpo = LadrilhoArquivo(
@@ -132,11 +152,21 @@ class _CelulaState extends State<Celula> {
         escolhido: escolhido,
         cursor: cursor,
         nome: campo,
+        marca: _marca(i),
       );
     }
     return KeyedSubtree(
       key: ValueKey(chave),
-      child: SemanticaItem(secao: widget.secao, quadro: q, indice: widget.indice, item: i, escolhido: escolhido, editando: campo != null, child: corpo),
+      child: SemanticaItem(
+        secao: widget.secao,
+        quadro: q,
+        indice: widget.indice,
+        item: i,
+        escolhido: escolhido,
+        editando: campo != null,
+        envio: _envio(i),
+        child: _conexao == null ? corpo : Apagado(fora: _conexao!.fora(i), child: corpo),
+      ),
     );
   }
 }
@@ -152,6 +182,7 @@ class SemanticaItem extends StatelessWidget {
     required this.item,
     required this.escolhido,
     this.editando = false,
+    this.envio,
     required this.child,
   });
   final SecaoArquivos secao;
@@ -159,16 +190,20 @@ class SemanticaItem extends StatelessWidget {
   final int indice;
   final ItemArquivo item;
   final bool escolhido, editando;
+  final (int, int)? envio;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     if (editando) return child;
-    final conta = item.ehPasta ? item.itens : null;
+    final conta = switch (envio) {
+      (final f, final t) when f < t => 'enviando, $f de $t',
+      _ => item.ehPasta && item.itens != null ? itens(item.itens!) : null,
+    };
     final w = Semantics(
       button: true,
       selected: escolhido,
-      label: conta == null ? item.nome : '${item.nome}, ${itens(conta)}',
+      label: '${item.nome}${conta == null ? '' : ', $conta'}${MarcaItem.texto(secao.conexao, item)}',
       excludeSemantics: true,
       onTap: () => escolhido && item.ehPasta ? secao.abre(item) : quadro.escolhe(indice),
       child: child,
@@ -352,7 +387,7 @@ class _LinhaRecenteState extends State<LinhaRecente> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.quadro.selecao, widget.quadro]),
+    listenable: Listenable.merge([widget.quadro.selecao, widget.quadro, widget.secao.conexao?.marcas]),
     builder: (context, _) {
       final i = widget.item, q = widget.quadro, escolhido = q.selecao.tem(_chave);
       final campo = q.renomeando == _chave
@@ -370,7 +405,9 @@ class _LinhaRecenteState extends State<LinhaRecente> {
           raio: 12,
           passa: true,
           cursor: q.selecao.anelEm(widget.indice),
-          child: Padding(
+          child: Apagado(
+            fora: widget.secao.conexao?.fora(i) ?? false,
+            child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: _colunas([
               Row(
@@ -391,7 +428,9 @@ class _LinhaRecenteState extends State<LinhaRecente> {
               Text(_lugar, maxLines: 1, overflow: TextOverflow.ellipsis, style: _claro),
               Text(widget.quando, maxLines: 1, style: _claro),
               Text(tamanho(i.tamanho), maxLines: 1, textAlign: TextAlign.right, style: _claro),
+              Align(alignment: Alignment.centerLeft, child: MarcaItem(conexao: widget.secao.conexao, item: i)),
             ]),
+          ),
           ),
         ),
       );
@@ -405,6 +444,7 @@ class _LinhaRecenteState extends State<LinhaRecente> {
       Expanded(flex: 12, child: c[1]),
       Expanded(flex: 10, child: c[2]),
       SizedBox(width: 72, child: c[3]),
+      SizedBox(width: 24, child: c[4]),
     ],
   );
 }

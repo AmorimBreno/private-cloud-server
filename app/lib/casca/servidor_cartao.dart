@@ -1,10 +1,11 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../comum/cores.dart';
 import '../comum/icones.dart';
+import 'aviso_servidor.dart';
 import 'css.dart';
 import 'desenho.dart';
 import 'lateral.dart';
@@ -15,6 +16,9 @@ const _verde = Color(0xff4bb08a);
 const _ambar = Color(0xffe0a43a);
 const _vermelho = Color(0xffe0646a);
 const _apagada = Color.fromRGBO(22, 24, 29, .18);
+
+/// Sem conexão, no aviso: as duas luzes e o sinal.
+const _luzFora = Color(0xffc3c8d2), _sinalFora = Color(0xffa7abb5);
 
 Color _corSinal(EstadoServidor e) => e.sinal >= 90
     ? _verde
@@ -43,7 +47,7 @@ Widget _icone(int fatia, double t) {
 }
 
 /// Uma casinha do disco: a fatia, ou um ponto quando está livre.
-Widget _casinha(int? fatia, double t) => SizedBox.square(
+Widget casinha(int? fatia, double t) => SizedBox.square(
   dimension: t,
   child: Center(
     child: fatia != null
@@ -62,8 +66,11 @@ Widget _casinha(int? fatia, double t) => SizedBox.square(
 
 /// O desenho das duas gavetas do servidor.
 class _Gavetas extends CustomPainter {
-  const _Gavetas(this.e, {required this.forte});
+  const _Gavetas(this.e, {required this.forte, this.fora = false});
   final EstadoServidor e;
+
+  /// Sem conexão, no aviso: nada aceso.
+  final bool fora;
 
   /// O traço do cartão aberto; os outros dois usam o fino com fio branco.
   final bool forte;
@@ -97,7 +104,9 @@ class _Gavetas extends CustomPainter {
         Offset(16, y + 10.5),
         forte ? 3.4 : 2.6,
         Paint()
-          ..color = y == 5
+          ..color = fora
+              ? _luzFora
+              : y == 5
               ? e.conectado
                     ? _corSinal(e)
                     : _apagada
@@ -111,18 +120,19 @@ class _Gavetas extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Gavetas v) => v.e != e || v.forte != forte;
+  bool shouldRepaint(_Gavetas v) => v.e != e || v.forte != forte || v.fora != fora;
 }
 
 class _Sinal extends CustomPainter {
-  const _Sinal(this.e, {required this.traco, required this.ponto});
+  const _Sinal(this.e, {required this.traco, required this.ponto, this.fora = false});
   final EstadoServidor e;
+  final bool fora;
   final double traco, ponto;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 24);
-    final cor = _corSinal(e);
+    final cor = fora ? _sinalFora : _corSinal(e);
     final p = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
@@ -135,7 +145,7 @@ class _Sinal extends CustomPainter {
     for (var i = 0; i < 3; i++) {
       canvas.drawPath(
         caminhoSvg(arcos[i]),
-        p..color = e.barras > i ? cor : _apagada,
+        p..color = fora || e.barras > i ? cor : _apagada,
       );
     }
     canvas.drawCircle(const Offset(12, 19.6), ponto, Paint()..color = cor);
@@ -150,13 +160,13 @@ class _Sinal extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Sinal v) => v.e != e;
+  bool shouldRepaint(_Sinal v) => v.e != e || v.fora != fora;
 }
 
 class _Selo extends StatelessWidget {
-  const _Selo(this.e, {required this.grande});
+  const _Selo(this.e, {required this.grande, this.fora = false});
   final EstadoServidor e;
-  final bool grande;
+  final bool grande, fora;
   @override
   Widget build(BuildContext context) => SizedBox.square(
     dimension: grande ? 24 : 20,
@@ -175,6 +185,7 @@ class _Selo extends StatelessWidget {
             e,
             traco: grande ? 2.6 : 2.9,
             ponto: grande ? 1.6 : 1.7,
+            fora: fora,
           ),
         ),
       ),
@@ -187,12 +198,16 @@ class CartaoServidor extends StatelessWidget {
   const CartaoServidor({
     super.key,
     required this.fonte,
+    this.aviso,
     required this.miudo,
     required this.canto,
     required this.aberto,
     required this.aoTocar,
   });
   final FonteServidor fonte;
+
+  /// Sem conexão e afins: troca o disco por duas linhas.
+  final ValueListenable<AvisoServidor?>? aviso;
 
   /// Opacidade do desenho pequeno, à vista com a barra recolhida.
   final ValorCss miudo;
@@ -205,17 +220,25 @@ class CartaoServidor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = Recolhe.de(context);
-    return ValueListenableBuilder(
-      valueListenable: fonte,
-      builder: (context, e, _) => AnimatedBuilder(
+    return ListenableBuilder(
+      listenable: Listenable.merge([fonte, aviso]),
+      builder: (context, _) {
+        final a = aviso?.value;
+        return _botao(r, a == null ? fonte.value : fonte.value.ligado(a.conectado), a);
+      },
+    );
+  }
+
+  Widget _botao(Recolhe r, EstadoServidor e, AvisoServidor? a) => AnimatedBuilder(
         animation: Listenable.merge([r.largura, canto]),
-        child: _miolo(e),
+        child: _miolo(e, a),
         builder: (_, filho) => SizedBox(
           height: mistura(60, 48, r.largura.value),
           child: BotaoCasca(
-            rotulo:
-                '${e.nome}: ${e.conectado ? 'conectado' : 'não conectado'}'
-                '${e.usadoGb == null ? '' : ', ${e.usadoTexto} de ${e.totalTexto} GB usados'}',
+            rotulo: a != null
+                ? '${e.nome}: ${a.estado}${a.numero == null ? '' : ', ${a.numero}'}${a.texto.isEmpty ? '' : ' ${a.texto}'}'
+                : '${e.nome}: ${e.conectado ? 'conectado' : 'não conectado'}'
+                      '${e.usadoGb == null ? '' : ', ${e.usadoTexto} de ${e.totalTexto} GB usados'}',
             raio: mistura(18, 14, canto.value),
             repouso: const Color.fromRGBO(255, 255, 255, .62),
             sobre: const Color.fromRGBO(255, 255, 255, .82),
@@ -230,11 +253,9 @@ class CartaoServidor extends StatelessWidget {
             filho: (_, _) => filho!,
           ),
         ),
-      ),
-    );
-  }
+      );
 
-  Widget _miolo(EstadoServidor e) => ClipRect(
+  Widget _miolo(EstadoServidor e, AvisoServidor? a) => ClipRect(
     child: Stack(
       children: [
         Positioned.fill(
@@ -243,7 +264,7 @@ class CartaoServidor extends StatelessWidget {
             child: Center(
               child: CustomPaint(
                 size: const Size.square(34),
-                painter: _Gavetas(e, forte: false),
+                painter: _Gavetas(e, forte: false, fora: a?.conectado == false),
               ),
             ),
           ),
@@ -265,17 +286,22 @@ class CartaoServidor extends StatelessWidget {
                       top: 1,
                       child: CustomPaint(
                         size: const Size.square(36),
-                        painter: _Gavetas(e, forte: true),
+                        painter: _Gavetas(e, forte: true, fora: a?.conectado == false),
                       ),
                     ),
                     // 18 de fundo mais 1 de fio, saindo 8 para a direita
                     Positioned(
                       left: 25,
                       top: -5,
-                      child: _Selo(e, grande: false),
+                      child: _Selo(e, grande: false, fora: a?.conectado == false),
                     ),
-                    Positioned(left: 53, top: 0, width: 129, child: _casas(e)),
-                    Positioned(left: 53, top: 16.5, child: _numeros(e)),
+                    if (a == null) ...[
+                      Positioned(left: 53, top: 0, width: 129, child: _casas(e)),
+                      Positioned(left: 53, top: 16.5, child: _numeros(e)),
+                    ] else ...[
+                      Positioned(left: 53, top: 0, child: Linha(a.estado, tamanho: 13, peso: 700)),
+                      Positioned(left: 53, top: 19, child: _guardadas(a)),
+                    ],
                   ],
                 ),
               ),
@@ -286,12 +312,22 @@ class CartaoServidor extends StatelessWidget {
     ),
   );
 
+  Widget _guardadas(AvisoServidor a) => Row(
+    crossAxisAlignment: CrossAxisAlignment.baseline,
+    textBaseline: TextBaseline.alphabetic,
+    spacing: 4,
+    children: [
+      if (a.numero case final n?) Linha('$n', tamanho: 13, peso: 800, iguais: true),
+      Linha(a.texto, tamanho: 12, peso: 500, cor: Cores.apagado),
+    ],
+  );
+
   Widget _casas(EstadoServidor e) {
     final c = e.casas(9);
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        for (var i = 0; i < 9; i++) _casinha(i < c.length ? c[i] : null, 14),
+        for (var i = 0; i < 9; i++) casinha(i < c.length ? c[i] : null, 14),
       ],
     );
   }
@@ -395,7 +431,7 @@ class PainelServidor extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 for (var k = l * 9; k < l * 9 + 9; k++)
-                  _casinha(k < c.length ? c[k] : null, 16),
+                  casinha(k < c.length ? c[k] : null, 16),
               ],
             ),
           ),
@@ -501,10 +537,13 @@ class PainelServidor extends StatelessWidget {
   }
 }
 
-/// As gavetas com o brilho e o selo do sinal, 58 x 62.
+/// O servidor com a luz embaixo e o sinal, no alto dos painéis.
 class DesenhoServidor extends StatelessWidget {
-  const DesenhoServidor(this.e, {super.key});
+  const DesenhoServidor(this.e, {super.key, this.fora = false});
   final EstadoServidor e;
+
+  /// Sem conexão, no aviso: tudo apagado.
+  final bool fora;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -513,29 +552,31 @@ class DesenhoServidor extends StatelessWidget {
     child: Stack(
       clipBehavior: Clip.none,
       children: [
-        Positioned(
-          left: -1,
-          bottom: -4,
-          width: 60,
-          height: 26,
-          child: _Brilho(cor: _corDisco(e.ocupado), pulsa: e.ocupado >= 90),
-        ),
+        if (!fora)
+          Positioned(
+            left: -1,
+            bottom: -4,
+            width: 60,
+            height: 26,
+            child: _Brilho(cor: _corDisco(e.ocupado), pulsa: e.ocupado >= 90),
+          ),
         Positioned(
           left: 2,
           top: 10,
           width: 48,
           height: 48,
-          child: CustomPaint(painter: _GavetasComSombra(e)),
+          child: CustomPaint(painter: _GavetasComSombra(e, fora)),
         ),
-        Positioned(right: -4, top: 0, child: _Selo(e, grande: true)),
+        Positioned(right: -4, top: 0, child: _Selo(e, grande: true, fora: fora)),
       ],
     ),
   );
 }
 
 class _GavetasComSombra extends CustomPainter {
-  const _GavetasComSombra(this.e);
+  const _GavetasComSombra(this.e, this.fora);
   final EstadoServidor e;
+  final bool fora;
   @override
   void paint(Canvas canvas, Size size) {
     // drop-shadow(0 3px 5px): sigma 5, na forma das duas gavetas
@@ -552,11 +593,11 @@ class _GavetasComSombra extends CustomPainter {
         s,
       );
     }
-    _Gavetas(e, forte: false).paint(canvas, size);
+    _Gavetas(e, forte: false, fora: fora).paint(canvas, size);
   }
 
   @override
-  bool shouldRepaint(_GavetasComSombra v) => v.e != e;
+  bool shouldRepaint(_GavetasComSombra v) => v.e != e || v.fora != fora;
 }
 
 /// A luz embaixo do servidor. Pulsa só com o disco no fim.

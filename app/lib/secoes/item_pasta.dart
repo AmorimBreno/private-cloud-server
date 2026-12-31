@@ -4,6 +4,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../comum/tipo.dart';
+import '../envios/selo_pasta.dart';
 import '../movimento/transicao.dart';
 import '../vidro/pasta.dart';
 import 'arquivos/item_arquivo.dart' show NomeItem;
@@ -20,6 +21,8 @@ class ItemPasta extends StatefulWidget {
     this.recebe = false,
     this.cursor = false,
     this.rotulo,
+    this.envio,
+    this.aoVerEnvio,
     this.aoTocar,
   });
   final String nome;
@@ -37,6 +40,10 @@ class ItemPasta extends StatefulWidget {
 
   /// No lugar do nome (o campo de renomear).
   final Widget? rotulo;
+
+  /// Quantos já chegaram e quantos estão vindo, no lugar da conta.
+  final (int, int)? envio;
+  final VoidCallback? aoVerEnvio;
 
   /// Sem isso, quem envolve a pasta cuida do toque e da semântica.
   final VoidCallback? aoTocar;
@@ -167,7 +174,15 @@ class _ItemPastaState extends State<ItemPasta>
                 const SizedBox(height: 4),
                 widget.rotulo ?? NomeItem(widget.nome, escolhido: widget.escolhida),
                 const SizedBox(height: 4),
-                if (widget.itens case final n?) _conta(n),
+                if (widget.envio case final e?)
+                  SeloPasta(
+                    conta: e,
+                    pronta: _itens(widget.itens ?? e.$2),
+                    cor: widget.pele.cor.fundo,
+                    aoVer: widget.aoVerEnvio ?? () {},
+                  )
+                else if (widget.itens case final n?)
+                  _conta(n),
               ],
             ),
           ),

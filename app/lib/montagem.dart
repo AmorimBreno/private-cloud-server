@@ -4,17 +4,24 @@ import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'casca/casca.dart';
+import 'comum/icones_pe.dart';
 import 'dados/ajustes.dart';
 import 'dados/anexos.dart';
 import 'dados/anotacoes.dart';
 import 'dados/arquivos.dart';
 import 'dados/atualizacao.dart';
 import 'dados/central_avisos.dart';
+import 'dados/conexao.dart';
+import 'dados/conflitos.dart';
 import 'dados/entretenimento.dart';
+import 'dados/envios.dart';
 import 'dados/lixeira.dart';
 import 'dados/pdf_nota.dart';
 import 'dados/servidor.dart';
 import 'dados/sistema.dart';
+import 'envios/aviso.dart';
+import 'envios/painel_envios.dart';
+import 'envios/sem_conexao.dart';
 import 'nucleo/nucleo.dart';
 import 'nucleo/nucleo_falso.dart';
 import 'secoes/ajustes/exemplos.dart' as aju;
@@ -80,9 +87,15 @@ class Montagem {
         imagem: anexos?.imagem,
       ),
     );
+    envios = LojaEnvios(nucleo);
+    conexao = LojaConexao(nucleo);
+    conflitos = LojaConflitos(nucleo);
     arquivos = SecaoArquivos(
       LojaArquivos(nucleo, fonte: fonte),
       escolheArquivos: escolheArquivos,
+      envios: envios,
+      conexao: conexao,
+      conflitos: conflitos,
     );
     entretenimento = SecaoEntretenimento(
       LojaEntretenimento(nucleo),
@@ -127,7 +140,7 @@ class Montagem {
         c.canal(TipoAviso.lancamentos)..aoTocar = abreObra,
         a,
       ).confere;
-      envios = VigiaDeEnvios(nucleo, c.canal(TipoAviso.envios));
+      vigiaEnvios = VigiaDeEnvios(nucleo, c.canal(TipoAviso.envios));
       c.canal(TipoAviso.atualizacoes).aoTocar = (_) {
         controle.vaiSecao(secaoAjustes.id);
         secaoAjustes.mostra(Subtela.atualizacao);
@@ -140,6 +153,19 @@ class Montagem {
       servidor: servidor,
       extras: [lixeira, secaoAjustes],
       inicial: a.telaInicial,
+      envios: AcessoPainel(
+        rotulo: 'Envios',
+        icone: IconesPe.envios,
+        largura: PainelEnvios.largura,
+        painel: (_) => PainelEnvios(loja: envios),
+        selo: envios.selo,
+      ),
+      aviso: AcessoAviso(
+        aviso: AvisoDaConexao(conexao, conflitos),
+        rotulo: 'Conexão',
+        largura: PainelSemConexao.largura,
+        painel: (_) => PainelSemConexao(loja: conexao, servidor: servidor),
+      ),
     );
     lixeira.liga(controle);
     arquivos.liga(controle);
@@ -195,9 +221,12 @@ class Montagem {
 
   /// Nula sem avisos do sistema.
   late final CentralDeAvisos? central;
-  VigiaDeEnvios? envios;
+  VigiaDeEnvios? vigiaEnvios;
   late final LojaAtualizacao atualizacao;
   late final SecaoAjustes secaoAjustes;
+  late final LojaEnvios envios;
+  late final LojaConexao conexao;
+  late final LojaConflitos conflitos;
   late final SecaoArquivos arquivos;
   late final SecaoAnotacoes anotacoes;
   late final SecaoEntretenimento entretenimento;

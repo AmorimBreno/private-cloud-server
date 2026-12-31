@@ -265,7 +265,7 @@ void main() {
     expect(m.controle.secao, m.secaoAjustes);
     expect(m.secaoAjustes.tela(m.controle.aba), Subtela.atualizacao);
     m.calendario.vigia!.dispose();
-    m.envios!.dispose();
+    m.vigiaEnvios!.dispose();
     m.central!.dispose();
     m.atualizacao.dispose();
     await t.pumpAndSettle();

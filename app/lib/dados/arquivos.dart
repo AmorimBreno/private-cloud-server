@@ -194,6 +194,13 @@ class LojaArquivos extends ChangeNotifier {
     scheduleMicrotask(_revisa);
   }
 
+  /// Relê as listas em que a pasta aparece: a conta de itens dela mudou.
+  void releQuemMostra(String pasta) {
+    for (final l in _listas) {
+      if (l.indiceDe(pasta) >= 0) unawaited(l._refaz());
+    }
+  }
+
   bool _atualizaGuardados = false;
 
   /// Nomes e itens apagados mudam também em recentes e fixados.
