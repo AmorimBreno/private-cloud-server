@@ -24,6 +24,7 @@ class Obra {
     this.altura = .88,
     this.grossura,
     this.grossuras,
+    this.lembra,
   });
 
   factory Obra.json(Map<String, dynamic> j) {
@@ -83,6 +84,9 @@ class Obra {
   final double? grossura;
   final List<double>? grossuras;
 
+  /// Página em que cada volume ficou, para voltar a ele de onde parou.
+  final Map<int, int>? lembra;
+
   bool get terminada => situacao == Situacao.fim;
   bool get lendo => situacao == Situacao.andamento;
 
@@ -108,6 +112,7 @@ class Obra {
     Situacao? situacao,
     int? nota,
     DateTime? terminadaEm,
+    Map<int, int>? lembra,
   }) => Obra(
     id: id,
     titulo: titulo,
@@ -128,7 +133,50 @@ class Obra {
     altura: altura,
     grossura: grossura,
     grossuras: grossuras,
+    lembra: lembra ?? this.lembra,
   );
+
+  /// Parou na página [p]. A última página termina o volume ou a obra.
+  Obra naPagina(int p, DateTime hoje) {
+    p = math.max(0, p);
+    if (p < paginas) return copia(pagina: p, situacao: Situacao.andamento);
+    final n = volumes;
+    if (n != null && volumeAtual < n) {
+      return copia(
+        volumeAtual: volumeAtual + 1,
+        pagina: 0,
+        situacao: Situacao.andamento,
+      );
+    }
+    return terminadaAgora(hoje);
+  }
+
+  /// Troca de volume e volta à página em que ele ficou.
+  Obra noVolume(int v) {
+    final m = {...?lembra, if (lendo && pagina < paginas) volumeAtual: pagina};
+    return copia(
+      volumeAtual: v,
+      pagina: m[v] ?? 0,
+      situacao: Situacao.andamento,
+      lembra: m,
+    );
+  }
+
+  Obra terminadaAgora(DateTime hoje) => copia(
+    volumeAtual: volumes ?? volumeAtual,
+    pagina: paginas,
+    situacao: Situacao.fim,
+    terminadaEm: hoje,
+  );
+
+  Obra naSituacao(Situacao s, DateTime hoje) =>
+      s == Situacao.fim ? terminadaAgora(hoje) : copia(situacao: s);
+
+  /// Mesma leitura, sem olhar a nota.
+  bool mesmaLeitura(Obra o) =>
+      volumeAtual == o.volumeAtual &&
+      pagina == o.pagina &&
+      situacao == o.situacao;
 
   static int _cor(String h) => int.parse(h.substring(1), radix: 16);
 }

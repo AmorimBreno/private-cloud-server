@@ -162,7 +162,8 @@ class Quando {
   );
 
   @override
-  bool operator ==(Object o) => o is Quando && o.d == d && o.h == h && o.df == df && o.hf == hf;
+  bool operator ==(Object other) =>
+      other is Quando && other.d == d && other.h == h && other.df == df && other.hf == hf;
   @override
   int get hashCode => Object.hash(d, h, df, hf);
   @override

@@ -1,7 +1,6 @@
 //! Núcleo do app: único dono do disco e da rede.
 
 pub mod api;
-pub mod arquivos;
 pub mod banco;
 pub mod cache;
 pub mod cliente;

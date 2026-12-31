@@ -325,8 +325,9 @@ pub struct Junto {
 }
 
 /// Junta o que o servidor mudou (`antes` -> `deles`) no documento daqui. Nos
-/// campos em conflito vale o do servidor, e quem chama guarda a outra versão.
-pub fn junta(c: &Connection, entidade: &str, antes: &Campos, deles: &Campos, corpo: &Campos) -> Res<Junto> {
+/// campos em conflito vale o do servidor, ou o daqui com `minha`; quem chama
+/// guarda a outra versão.
+pub fn junta(c: &Connection, entidade: &str, antes: &Campos, deles: &Campos, corpo: &Campos, minha: bool) -> Res<Junto> {
     let casa = casa_dos_extras(entidade);
     let limpo = |m: &Campos| {
         let mut m = m.clone();
@@ -353,6 +354,15 @@ pub fn junta(c: &Connection, entidade: &str, antes: &Campos, deles: &Campos, cor
             }
             (Some(x), y) if !igual(x, y) => conflitos.push(k.clone()),
             _ => {}
+        }
+    }
+    let mut mudaram = mudaram;
+    if minha {
+        for k in &conflitos {
+            match k.split_once('.') {
+                Some((k, q)) => drop(mudaram.get_mut(k).and_then(Value::as_object_mut).and_then(|o| o.remove(q))),
+                None => drop(mudaram.remove(k)),
+            }
         }
     }
     let mut novo = corpo.clone();
@@ -484,14 +494,14 @@ mod testes {
         let nota = m(json!({"titulo":"Oi","tipo":"rapida","doc":[{"type":"paragraph"}],"props":{"a":1},"mod":"Hoje","nulo":null}));
         let r = para_remoto(&c, "note", &nota).unwrap();
         assert_eq!(r["kind"], "quick");
-        let j = junta(&c, "note", &Campos::new(), &r, &Campos::new()).unwrap();
+        let j = junta(&c, "note", &Campos::new(), &r, &Campos::new(), false).unwrap();
         assert!(j.conflitos.is_empty());
         assert!(igual(&Value::Object(j.corpo.clone()), &Value::Object(nota)), "{:?}", j.corpo);
 
         let obra = m(json!({"tipo":"manga","titulo":"X","status":"andamento","em":{"v":3,"p":88},"nota":4.7}));
         let r = para_remoto(&c, "media_entry", &obra).unwrap();
         assert_eq!((r["current_volume"].as_i64(), r["current_page"].as_i64()), (Some(3), Some(88)));
-        let j = junta(&c, "media_entry", &Campos::new(), &r, &Campos::new()).unwrap();
+        let j = junta(&c, "media_entry", &Campos::new(), &r, &Campos::new(), false).unwrap();
         assert_eq!(Value::Object(j.corpo), Value::Object(obra));
     }
 
@@ -501,11 +511,11 @@ mod testes {
         let base = m(json!({"title":"A","color":"azul","custom_props":{"x":1,"y":1}}));
         let deles = m(json!({"title":"A","color":"rosa","custom_props":{"x":2}}));
         let meu = m(json!({"titulo":"B","cor":"azul","props":{"x":1,"y":1,"z":3}}));
-        let j = junta(&c, "note", &base, &deles, &meu).unwrap();
+        let j = junta(&c, "note", &base, &deles, &meu, false).unwrap();
         assert!(j.conflitos.is_empty(), "{:?}", j.conflitos);
         assert_eq!(Value::Object(j.corpo), json!({"titulo":"B","cor":"rosa","props":{"x":2,"z":3}}));
 
-        let j = junta(&c, "note", &base, &m(json!({"title":"C","color":"azul","custom_props":{"x":1,"y":1}})), &meu).unwrap();
+        let j = junta(&c, "note", &base, &m(json!({"title":"C","color":"azul","custom_props":{"x":1,"y":1}})), &meu, false).unwrap();
         assert_eq!(j.conflitos, ["title"]);
         assert_eq!(j.corpo["titulo"], "C");
     }

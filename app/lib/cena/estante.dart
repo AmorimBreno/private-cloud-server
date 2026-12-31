@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import '../movimento/mola.dart';
-import 'enfeite_contrato.dart';
 import 'faces.dart';
 import 'lente.dart';
 import 'obra.dart';
@@ -106,6 +105,10 @@ class Caixa extends Caixa3D {
 
   final ItemFila? item;
   final int j;
+
+  // Montar a chave a cada quadro alocaria um texto por volume.
+  @override
+  late final String chave = super.chave;
 
   MolaSolta? _sobre, _pe, _desvio;
   double espera = 0;
@@ -903,8 +906,8 @@ class Estante {
       m.reflexo(b);
     }
     for (final l in _linhas) {
-      if (l._rec >= 0)
-        m.borda(g, l._xa, l._xb, _yDe(l.i), _bordaAgora, l._alfa);
+      if (l._rec < 0) continue;
+      m.borda(g, l._xa, l._xb, _yDe(l.i), _bordaAgora, l._alfa);
     }
     if (_u != null) {
       _pontos.linhas.forEach((i, la) {
@@ -1268,6 +1271,10 @@ class Estante {
     return (k0, k1 + 1);
   }
 
+  /// O autor só aparece embaixo do título que já chegou ao meio.
+  double opacidadeDoAutor(ItemFila i) =>
+      prende(suave(1 - (i.indice - pos.x).abs()) * i.abre * 2.2 - 1.2, 0, 1);
+
   void esqueceTitulos() {
     for (final i in _porId.values) {
       i.larguraTitulo = 0;
@@ -1397,6 +1404,15 @@ class Estante {
     }
     vai(it.indice);
     return Clique(b, CliqueEm.outro);
+  }
+
+  /// Mostra no corte do livro do meio a página da régua, sem mudar o dado.
+  void mostraPagina(double x) {
+    final m = foco?._molas.pagina;
+    if (m == null) return;
+    m
+      ..x = m.alvo = x
+      ..v = 0;
   }
 
   /// Vira para a frente o volume [v] de quem está no meio, sem mudar o dado.

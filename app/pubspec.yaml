@@ -19,6 +19,10 @@ dependencies:
   media_kit_libs_windows_video: ^1.0.11
   pdfrx: ^3.9.2
   intl: ^0.20.3
+  flutter_rust_bridge: 2.13.0
+  path_provider: ^2.1.5
+  nucleo:
+    path: rust_builder
 
 dev_dependencies:
   flutter_test:

@@ -1,0 +1,5 @@
+rust_input: crate::api
+rust_root: nucleo/
+dart_output: lib/nucleo/ponte
+dart_entrypoint_class_name: PonteNucleo
+enable_lifetime: false

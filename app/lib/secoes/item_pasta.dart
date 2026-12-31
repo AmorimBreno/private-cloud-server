@@ -3,8 +3,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../comum/tipo.dart';
 import '../movimento/transicao.dart';
 import '../vidro/pasta.dart';
+import 'arquivos/item_arquivo.dart' show NomeItem;
 
 /// Uma pasta na grade: papéis que sobem em sequência, aba que abre e toque que
 /// afunda. Só tem relógio enquanto se mexe.
@@ -15,12 +17,28 @@ class ItemPasta extends StatefulWidget {
     required this.itens,
     required this.pele,
     this.escolhida = false,
+    this.recebe = false,
+    this.cursor = false,
+    this.rotulo,
     this.aoTocar,
   });
   final String nome;
-  final int itens;
+
+  /// Nulo enquanto não se sabe quantos são.
+  final int? itens;
   final PelePasta pele;
   final bool escolhida;
+
+  /// Algo está sendo arrastado por cima: fica aberta.
+  final bool recebe;
+
+  /// O teclado está nela: mostra o anel de foco.
+  final bool cursor;
+
+  /// No lugar do nome (o campo de renomear).
+  final Widget? rotulo;
+
+  /// Sem isso, quem envolve a pasta cuida do toque e da semântica.
   final VoidCallback? aoTocar;
 
   @override
@@ -54,7 +72,7 @@ class _ItemPastaState extends State<ItemPasta>
   void _muda({bool? sobre, bool? toque}) {
     _sobre = sobre ?? _sobre;
     _toque = toque ?? _toque;
-    final aberta = _sobre || _toque ? 1.0 : 0.0;
+    final aberta = _sobre || _toque || widget.recebe ? 1.0 : 0.0;
     if (MediaQuery.disableAnimationsOf(context)) {
       _agora += 1e6;
     }
@@ -82,6 +100,19 @@ class _ItemPastaState extends State<ItemPasta>
   );
 
   @override
+  void didUpdateWidget(ItemPasta v) {
+    super.didUpdateWidget(v);
+    if (v.recebe != widget.recebe) _muda();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Saiu da vista com o ponteiro em cima: volta fechada.
+    if (!TickerMode.valuesOf(context).enabled && (_sobre || _toque)) _muda(sobre: false, toque: false);
+  }
+
+  @override
   void dispose() {
     _relogio.dispose();
     _pinta.dispose();
@@ -89,36 +120,38 @@ class _ItemPastaState extends State<ItemPasta>
   }
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: widget.escolhida,
-    label: '${widget.nome}, ${widget.itens} itens',
-    excludeSemantics: true,
-    onTap: widget.aoTocar,
-    child: MouseRegion(
+  Widget build(BuildContext context) {
+    final corpo = MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (e) {
         if (e.kind == PointerDeviceKind.mouse) _muda(sobre: true);
       },
       onExit: (_) => _muda(sobre: false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => _muda(toque: true),
-        onTapUp: (_) => _muda(toque: false),
-        onTapCancel: () => _muda(toque: false),
-        onTap: widget.aoTocar,
+      child: Listener(
+        onPointerDown: (_) => _muda(toque: true),
+        onPointerUp: (_) => _muda(toque: false),
+        onPointerCancel: (_) => _muda(toque: false),
         child: AnimatedBuilder(
           animation: _pinta,
           builder: (_, filho) =>
               Transform.scale(scale: _escala.em(_agora), child: filho),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 150),
+            curve: const Cubic(.25, .1, .25, 1),
             decoration: BoxDecoration(
               color: widget.escolhida
-                  ? const Color.fromRGBO(22, 24, 29, .08)
-                  : const Color(0x0016181d),
+                  ? const Color.fromRGBO(157, 127, 220, .2)
+                  : const Color(0x009d7fdc),
               borderRadius: BorderRadius.circular(16),
             ),
+            foregroundDecoration: widget.cursor
+                ? BoxDecoration(
+                    border: Border.all(color: const Color(0xff16181d), width: 2),
+                    borderRadius: BorderRadius.circular(16),
+                  )
+                : null,
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Column(
               children: [
@@ -132,44 +165,44 @@ class _ItemPastaState extends State<ItemPasta>
                   ),
                 ),
                 const SizedBox(height: 4),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Text(
-                    widget.nome,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      height: 1.3,
-                      fontVariations: [FontVariation.weight(500)],
-                      color: Color(0xff16181d),
-                    ),
-                  ),
-                ),
+                widget.rotulo ?? NomeItem(widget.nome, escolhido: widget.escolhida),
                 const SizedBox(height: 4),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: const Color.fromRGBO(22, 24, 29, .07),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 1,
-                    ),
-                    child: Text(
-                      '${widget.itens} itens',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xff575d69),
-                      ),
-                    ),
-                  ),
-                ),
+                if (widget.itens case final n?) _conta(n),
               ],
             ),
           ),
         ),
+      ),
+    );
+    if (widget.aoTocar == null) return corpo;
+    return Semantics(
+      button: true,
+      selected: widget.escolhida,
+      label: widget.itens == null
+          ? widget.nome
+          : '${widget.nome}, ${_itens(widget.itens!)}',
+      excludeSemantics: true,
+      onTap: widget.aoTocar,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.aoTocar,
+        child: corpo,
+      ),
+    );
+  }
+
+  static String _itens(int n) => n == 1 ? '1 item' : '$n itens';
+
+  Widget _conta(int n) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: const Color.fromRGBO(22, 24, 29, .07),
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+      child: Text(
+        _itens(n),
+        style: figtree(12, cor: const Color(0xff575d69), altura: 14 / 12),
       ),
     ),
   );

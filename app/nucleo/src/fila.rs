@@ -35,6 +35,16 @@ pub fn poe(c: &Connection, tipo: &str, entidade: &str, id: &str, descricao: &str
     Ok(())
 }
 
+/// Volta a esperar com um `op_id` novo: o conteúdo vai ser refeito, e o servidor
+/// responderia ao antigo sem olhar o que mudou.
+pub fn descongela(c: &Connection, seq: i64, tentativas: i64, erro: Option<&str>) -> Res<()> {
+    c.prepare_cached(
+        "UPDATE fila SET estado=CASE WHEN tentativas<?2 THEN 'espera' ELSE 'recusada' END, op_id=?4, corpo=NULL, base=NULL, erro=?3 WHERE seq=?1",
+    )?
+    .execute(params![seq, tentativas, erro, Uuid::now_v7().to_string()])?;
+    Ok(())
+}
+
 pub fn tira(c: &Connection, seq: i64) -> Res<()> {
     c.prepare_cached("DELETE FROM fila WHERE seq=?1")?.execute([seq])?;
     Ok(())
@@ -44,6 +54,11 @@ pub fn tira(c: &Connection, seq: i64) -> Res<()> {
 pub fn esquece(c: &Connection, entidade: &str, id: &str) -> Res<bool> {
     c.prepare_cached("DELETE FROM fila WHERE entidade=?1 AND entidade_id=?2 AND estado<>'indo'")?.execute([entidade, id])?;
     pendente(c, entidade, id)
+}
+
+pub fn esquece_tipo(c: &Connection, no: &str, tipo: &str) -> Res<()> {
+    c.prepare_cached("DELETE FROM fila WHERE entidade='node' AND entidade_id=?1 AND tipo=?2")?.execute([no, tipo])?;
+    Ok(())
 }
 
 pub fn pendente(c: &Connection, entidade: &str, id: &str) -> Res<bool> {

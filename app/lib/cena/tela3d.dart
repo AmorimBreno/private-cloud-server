@@ -45,6 +45,8 @@ class Face3D {
 /// frente. Livros são caixas que não se atravessam, então a ordem basta.
 class Tela3D {
   Tela3D._(this._shader, this._vazia) {
+    // O pincel só aceita o shader com a amostra já posta.
+    _shader.setImageSampler(0, _vazia);
     _tinta.shader = _shader;
   }
 
@@ -138,7 +140,18 @@ class Tela3D {
   final Float64List _solta = Float64List(26);
 
   /// A mesma face, com os números na ordem de [Faces] a partir de [i].
-  void faceCrua(Float64List d, int i, int material, ui.Image? textura) {
+  ///
+  /// [tx], [ty], [tl] e [ta] são o pedaço da [textura] em que a arte está.
+  void faceCrua(
+    Float64List d,
+    int i,
+    int material,
+    ui.Image? textura, [
+    double tx = 0,
+    double ty = 0,
+    double tl = 1,
+    double ta = 1,
+  ]) {
     final uw = d[i + 5], vw = d[i + 8], ow = d[i + 2];
     final w = d[i + 9], h = d[i + 10];
     final m = matriz(d, i);
@@ -172,10 +185,10 @@ class Tela3D {
     }
     sh.setFloat(0, w);
     sh.setFloat(1, h);
-    sh.setFloat(2, d[i + 12]);
-    sh.setFloat(3, d[i + 13]);
-    sh.setFloat(4, d[i + 14]);
-    sh.setFloat(5, d[i + 15]);
+    sh.setFloat(2, tx + d[i + 12] * tl);
+    sh.setFloat(3, ty + d[i + 13] * ta);
+    sh.setFloat(4, d[i + 14] * tl);
+    sh.setFloat(5, d[i + 15] * ta);
     sh.setFloat(6, material.toDouble());
     sh.setFloat(7, al);
     sh.setFloat(8, d[i + 24]);

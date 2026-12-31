@@ -250,11 +250,30 @@ pub struct Conflito {
     pub copia: Option<String>,
 }
 
+/// Um aviso por vez: só um dos campos vem preenchido.
+#[derive(Debug, Clone, Default)]
+pub struct AvisoPonte {
+    pub documentos: Option<AvisoDocumentos>,
+    pub pasta: Option<AvisoPasta>,
+    pub transferencia: Option<Transferencia>,
+    pub sincronia: Option<EstadoSincronia>,
+    pub conta: Option<AvisoConta>,
+}
+
 #[derive(Debug, Clone)]
-pub enum Aviso {
-    Documentos { colecao: String, ids: Vec<String>, de_fora: bool },
-    Pasta { fonte: String, pasta: String },
-    Transferencia(Transferencia),
-    Sincronia(EstadoSincronia),
-    Conta(Option<Sessao>),
+pub struct AvisoDocumentos {
+    pub colecao: String,
+    pub ids: Vec<String>,
+    pub de_fora: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct AvisoPasta {
+    pub fonte: String,
+    pub pasta: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct AvisoConta {
+    pub sessao: Option<Sessao>,
 }

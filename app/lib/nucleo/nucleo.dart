@@ -6,6 +6,7 @@ import 'modelos.dart';
 
 export 'imagem_miniatura.dart';
 export 'modelos.dart';
+export 'nucleo_rust.dart' show abreNucleo;
 
 abstract interface class Nucleo {
   Documentos get documentos;

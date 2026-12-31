@@ -32,6 +32,8 @@ struct Entrada {
 
 pub struct Cliente {
     http: reqwest::Client,
+    /// Sem limite de espera pela resposta: ela só vem depois do bloco inteiro.
+    envio: reqwest::Client,
     banco: Arc<Banco>,
     cofre: Cofre,
     /// Chave de acesso e quando vence. A trava também impede duas renovações ao mesmo tempo.
@@ -42,14 +44,15 @@ pub struct Cliente {
 
 impl Cliente {
     pub async fn novo(banco: Arc<Banco>, cofre: Cofre) -> Res<Self> {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(8))
-            .read_timeout(Duration::from_secs(60))
-            .pool_max_idle_per_host(4)
-            .user_agent(concat!("meu-drive/", env!("CARGO_PKG_VERSION")))
-            .no_proxy()
-            .build()
-            .map_err(Erro::interno)?;
+        let base = || {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(8))
+                .pool_max_idle_per_host(4)
+                .user_agent(concat!("meu-drive/", env!("CARGO_PKG_VERSION")))
+                .no_proxy()
+        };
+        let http = base().read_timeout(Duration::from_secs(60)).build().map_err(Erro::interno)?;
+        let envio = base().build().map_err(Erro::interno)?;
         let guardada = banco
             .le(|c| {
                 Ok(match (meta(c, "servidor")?, meta(c, "usuario")?, meta(c, "aparelho")?) {
@@ -59,7 +62,7 @@ impl Cliente {
             })
             .await?;
         let sessao = guardada.filter(|_| cofre.le().is_some());
-        Ok(Cliente { http, banco, cofre, acesso: Mutex::new(None), sessao: RwLock::new(sessao), rede: watch::Sender::new(true) })
+        Ok(Cliente { http, envio, banco, cofre, acesso: Mutex::new(None), sessao: RwLock::new(sessao), rede: watch::Sender::new(true) })
     }
 
     pub fn sessao(&self) -> Option<Sessao> {
@@ -111,8 +114,8 @@ impl Cliente {
         Ok(t)
     }
 
-    pub fn http(&self) -> &reqwest::Client {
-        &self.http
+    pub fn de_envio(&self) -> &reqwest::Client {
+        &self.envio
     }
 
     /// Manda com a chave da conta; se ela venceu, renova e tenta mais uma vez.
@@ -143,8 +146,8 @@ impl Cliente {
         self.com_rede(async { Ok(r.json().await?) }).await
     }
 
-    /// Devolve a sessão e se o dono do servidor é outro que não o de antes.
-    pub async fn entra(&self, rota: &str, servidor: &str, usuario: &str, senha: &str, aparelho: &str) -> Res<(Sessao, bool)> {
+    /// Se o dono do servidor é outro que não o de antes, deixa `trocar_dono` anotado.
+    pub async fn entra(&self, rota: &str, servidor: &str, usuario: &str, senha: &str, aparelho: &str) -> Res<Sessao> {
         let servidor = servidor.trim().trim_end_matches('/');
         let servidor = if servidor.contains("://") { servidor.to_string() } else { format!("https://{servidor}") };
         if reqwest::Url::parse(&servidor).map_or(true, |u| !u.has_host() || !matches!(u.scheme(), "http" | "https")) {
@@ -179,18 +182,21 @@ impl Cliente {
         let e: Entrada = confere(r).await?.json().await?;
         let sessao = Sessao { servidor, usuario: usuario.trim().to_string(), aparelho: aparelho.trim().to_string() };
         self.cofre.grava(&e.refresh_token)?;
-        let (s, dono_novo) = (sessao.clone(), e.user_id.clone());
+        let s = sessao.clone();
         self.banco
             .escreve(move |t| {
                 for (k, v) in [("servidor", &s.servidor), ("usuario", &s.usuario), ("aparelho", &s.aparelho), ("aparelho_id", &e.device_id), ("dono_id", &e.user_id)] {
                     grava_meta(t, k, Some(v))?;
+                }
+                if dono.is_some_and(|d| d != e.user_id) {
+                    grava_meta(t, "trocar_dono", Some("1"))?;
                 }
                 Ok(())
             })
             .await?;
         *a = Some((e.access_token, Instant::now() + Duration::from_secs(e.expires_in_seconds.saturating_sub(60))));
         *self.sessao.write().unwrap() = Some(sessao.clone());
-        Ok((sessao, dono.is_some_and(|d| d != dono_novo)))
+        Ok(sessao)
     }
 
     pub async fn sai(&self) -> Res<()> {

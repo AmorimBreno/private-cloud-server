@@ -40,6 +40,10 @@ class Lente {
     zFrente = foco * (1 - chao / (chao + frente));
     zFundo = livro * .72;
     cx = _r(w / 2);
+    letra = fs;
+    alturaDosTitulos = tt;
+    alturaDosControles = base + frente + 8 + eb;
+    margemDaRegua = pr;
   }
   final double w;
   final double h;
@@ -62,6 +66,16 @@ class Lente {
   late final double zFrente;
   late final double zFundo;
   late final double cx;
+
+  /// Tamanho da letra dos títulos da prateleira aberta.
+  late final double letra;
+
+  /// Onde começam os títulos e os controles de leitura, contados de cima.
+  late final double alturaDosTitulos;
+  late final double alturaDosControles;
+
+  /// Da régua da fileira até embaixo.
+  late final double margemDaRegua;
 }
 
 double _r(double v) => (v + .5).floorToDouble();

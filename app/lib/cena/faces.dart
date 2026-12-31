@@ -52,6 +52,9 @@ abstract class Caixa3D {
   /// Onde ela toca o tampo: sombra e reflexo ficam aqui.
   double chaoX = 0, chaoY = 0, chaoZ = 0, escalaSombra = 1;
 
+  /// Quanto o reflexo afunda quando a caixa sobe.
+  double afunda = 0;
+
   double alfa = 1, sombra = 1, reflexo = 1;
   double miolo = 0;
 
@@ -369,7 +372,7 @@ class Montador {
     final w = b.w, t = b.t;
     if (b.ehEnfeite) {
       if (b.semReflexo) return;
-      cam._leva(_h, 0, b.chaoX, b.chaoY, b.chaoZ, true);
+      cam._leva(_h, 0, b.chaoX, b.chaoY + b.afunda, b.chaoZ, true);
       cam._leva(_h, 3, 1, 0, 0);
       cam._leva(_h, 6, 0, 1, 0);
       if (_face(w, alturaReflexo, -w / 2, 0, 0, 3, 1, 6, 1, livre: true)) {
@@ -390,7 +393,7 @@ class Montador {
       return;
     }
     final w2 = w / 2, t2 = t / 2, lh = -alturaReflexo / b.h;
-    _chapada(b, b.chaoY - 1.5);
+    _chapada(b, b.chaoY + b.afunda - 1.5);
     if (_face(w, alturaReflexo, w2, 0, -t2, 3, -1, 6, 1)) {
       _tinta(b.obra!.corDo(b.volume), .4);
       _poe(Material3D.liso, al, cor: true, ca: 1, reflexo: vidro, recorte: r);
