@@ -4,6 +4,8 @@ import 'package:meu_drive/casca/casca.dart';
 import 'package:meu_drive/main.dart';
 import 'package:meu_drive/montagem.dart';
 
+import 'casca/apoio.dart' show carregaFonte;
+
 class _Janela extends ChangeNotifier implements Janela {
   @override
   bool get maximizada => false;
@@ -18,6 +20,7 @@ class _Janela extends ChangeNotifier implements Janela {
 }
 
 void main() {
+  setUpAll(carregaFonte);
   testWidgets('o app abre e passa por todas as seções', (t) async {
     t.view.physicalSize = const Size(1280, 880);
     t.view.devicePixelRatio = 1;

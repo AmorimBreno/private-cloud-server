@@ -522,6 +522,10 @@ final iconePresente = _ico(
   'presente',
   'M6.5 11h11a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-11a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM3.5 7.5h17V11h-17zM12 7.5V20M12 7.5C9 7.5 7.5 6.3 7.5 5S9.6 3 10.5 4.2 12 7.5 12 7.5zM12 7.5c3 0 4.5-1.2 4.5-2.5S14.4 3 13.5 4.2 12 7.5 12 7.5z',
 );
+final iconeRepete = _ico(
+  'repete',
+  'M5.5 10.5a6.7 6.7 0 0 1 12-2.7l1.5 1.7M19 5v4.5h-4.5M18.5 13.500a6.7 6.7 0 0 1-12 2.7l-1.500-1.700M5 19v-4.500h4.500',
+);
 final iconeCerto = _ico('feito', 'M5.5 12.5l4.3 4.3 8.7-9.3');
 final iconeCopia = _ico(
   'copiar',

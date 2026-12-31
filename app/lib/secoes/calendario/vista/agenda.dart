@@ -79,12 +79,15 @@ const _vao = 120;
 class VistaAgendaState extends State<VistaAgenda> implements VistaViva {
   ControleCalendario get c => widget.c;
   late final cena = Cenario(c);
-  final _rola = ScrollController();
+  late final _rola = ScrollController(keepScrollOffset: false, initialScrollOffset: _inicio);
   final _foco = FocusNode(debugLabel: 'agenda');
   final _centro = UniqueKey();
   final _dias = <String, GlobalKey>{};
   final _entra = Mola([100], rigidez: Molas.altura);
   late String _meio = c.d;
+
+  /// Hoje tem um respiro em cima, que começa escondido.
+  double get _inicio => _meio == Agora.hoje ? 64 : 0;
 
   /// Meses antes e depois do centro já calculados, em blocos de [_vao] dias.
   int _antes = 1, _depois = 2;
@@ -148,8 +151,16 @@ class VistaAgendaState extends State<VistaAgenda> implements VistaViva {
         _conta();
       });
     }
-    _diz();
+    // os lugares novos só valem depois do quadro
+    if (_vaiDizer) return;
+    _vaiDizer = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _vaiDizer = false;
+      if (mounted) _diz();
+    });
   }
+
+  bool _vaiDizer = false;
 
   void _diz() {
     final caixa = cena.fluxo.raiz.currentContext?.findRenderObject() as RenderBox?;
@@ -187,7 +198,7 @@ class VistaAgendaState extends State<VistaAgenda> implements VistaViva {
       _depois = 2;
       _conta();
     });
-    _rola.jumpTo(0);
+    _rola.jumpTo(_inicio);
     if (!calmo(context)) {
       _entra.x[0] = _entra.visto[0] = 0;
       _entra.vai([100]);
@@ -195,7 +206,7 @@ class VistaAgendaState extends State<VistaAgenda> implements VistaViva {
     WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _diz() : null);
   }
 
-  double _folgaTopo(String d) => 76;
+  double _folgaTopo(String d) => d == Agora.hoje ? 12 : 76;
 
   @override
   Rect? lugarDoDia(String d) {
@@ -477,7 +488,7 @@ class _DiaState extends State<_Dia> {
     final dasHoras = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final (i, e) in _comAgora(horas, hoje).indexed) ...[
+        for (final (i, e) in _comAgora(horas, hoje, foi).indexed) ...[
           if (i > 0) const SizedBox(height: 10),
           if (e is Evento)
             Row(
@@ -490,7 +501,18 @@ class _DiaState extends State<_Dia> {
           else if (e is int)
             Row(
               children: [
-                SizedBox(width: m.hr, child: Txt('${horaTexto(hora(e))} livres', 13.5, linha: 26, peso: 500, cor: Cores.apagado)),
+                SizedBox(
+                  width: m.hr,
+                  height: 26,
+                  child: CustomPaint(
+                    painter: Pinta((c, z) {
+                      for (var y = 5.0; y < 24; y += 8) {
+                        c.drawCircle(Offset(7, y), 1.8, Paint()..color = const Color(0xffb3b7c2));
+                      }
+                    }, 0),
+                  ),
+                ),
+                Txt('${duracaoTexto(e)} livres', 13.5, linha: 26, peso: 500, cor: Cores.apagado),
               ],
             )
           else
@@ -513,7 +535,7 @@ class _DiaState extends State<_Dia> {
       onEnter: (_) => setState(() => _em = true),
       onExit: (_) => setState(() => _em = false),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(28, 18, 28, 30),
+        padding: EdgeInsets.fromLTRB(28, hoje ? 82 : 18, 28, 30),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -538,14 +560,14 @@ class _DiaState extends State<_Dia> {
   }
 
   /// Os eventos com hora, a linha do agora e os tempos livres de 2h a 6h30.
-  List<Object> _comAgora(List<Evento> l, bool hoje) {
+  List<Object> _comAgora(List<Evento> l, bool hoje, bool foi) {
     final r = <Object>[], m = widget.minuto;
     var fim = -1, posto = !hoje;
     for (final e in l) {
       if (!posto && e.ini > m && fim <= m) {
         r.add('agora');
         posto = true;
-      } else if (fim >= 0 && e.ini - fim >= 120 && e.ini - fim <= 390) {
+      } else if (fim >= 0 && e.ini - fim >= 120 && e.ini - fim <= 390 && (!hoje || e.ini > m) && !foi) {
         r.add(e.ini - fim);
       }
       r.add(e);

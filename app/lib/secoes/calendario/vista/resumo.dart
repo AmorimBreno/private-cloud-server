@@ -40,7 +40,7 @@ class ResumoDoDia extends StatelessWidget {
     final hoje = d == Agora.hoje, tam = (largura * .19).clamp(116.0, 216.0), nome = (largura * .019).clamp(16.0, 20.0);
     final evs = [for (final e in c.loja.dia(d)) if (naFaixa(e)) e];
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(bottom: 28),
+      padding: const EdgeInsets.only(top: 4, bottom: 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

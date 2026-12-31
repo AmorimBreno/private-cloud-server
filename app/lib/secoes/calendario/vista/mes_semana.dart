@@ -138,6 +138,10 @@ class _SemanaDoMesState extends State<SemanaDoMes> {
       return CustomMultiChildLayout(
         delegate: _Arruma(r, vistos, widget.fios, sel),
         children: [
+          LayoutId(
+            id: 'risco',
+            child: const IgnorePointer(child: ColoredBox(color: Color.fromRGBO(22, 24, 29, .075))),
+          ),
           for (var c = 0; c < 7; c++) LayoutId(id: ('dia', c), child: _dia(c, dias[c], longe[c])),
           if (sel != null)
             LayoutId(
@@ -427,6 +431,7 @@ class _Arruma extends MultiChildLayoutDelegate {
       positionChild(id, q.topLeft);
     }
 
+    em('risco', Rect.fromLTWH(4, 0, size.width - 8, 1));
     for (var c = 0; c < 7; c++) {
       em(('dia', c), Rect.fromLTWH(c * u, 0, u, h));
       em(('pilha', c), Rect.fromLTWH(c * u + 12, topo + r.cabe * passoDaPista - 6, u - 24, 7));

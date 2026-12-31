@@ -200,14 +200,15 @@ class _EscolheDataState extends State<EscolheData> {
   );
 }
 
-void abreTipos(ControleCalendario c, Rect de, String atual, ValueChanged<String> aoEscolher) => c.abreFolha(
+void abreTipos(ControleCalendario c, Rect de, String atual, ValueChanged<String> aoEscolher) {
+  final nos = [for (final _ in tiposParaCriar) FocusNode()];
+  c.abreFolha(
   Folha(de, rotulo: 'Tipo', largura: 344, (_, fecha) {
     void escolhe(String k) {
       fecha();
       aoEscolher(k);
     }
 
-    final nos = [for (final _ in tiposParaCriar) FocusNode()];
     return Focus(
       onKeyEvent: (_, ev) {
         // uma letra pula para o tipo que começa com ela
@@ -265,7 +266,8 @@ void abreTipos(ControleCalendario c, Rect de, String atual, ValueChanged<String>
       ),
     );
   }),
-);
+  );
+}
 
 void abreRepeticao(ControleCalendario c, Rect de, String d, String? atual, ValueChanged<String> aoEscolher) => c.abreFolha(
   Folha(

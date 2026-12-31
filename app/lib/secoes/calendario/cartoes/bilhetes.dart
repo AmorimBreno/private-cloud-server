@@ -39,7 +39,7 @@ class CampoBilhete extends StatelessWidget {
     spacing: 4,
     children: [
       Txt(nome, 13, linha: 13, peso: 500, cor: apagado, linhas: 1),
-      Txt(valor, 16, linha: 17.6, peso: 700, espaco: -.01, linhas: 1, iguais: true),
+      Txt(valor, 16, linha: 17, peso: 700, espaco: -.01, linhas: 1, iguais: true),
     ],
   );
 
@@ -620,7 +620,7 @@ class _CenaVooState extends State<_CenaVoo> with SingleTickerProviderStateMixin 
         child: ClipRect(
           child: LayoutBuilder(
             builder: (_, c) {
-              final h = c.maxHeight.isFinite ? c.maxHeight : c.maxWidth / 2;
+              final h = c.maxHeight.isFinite ? c.maxHeight : math.max(c.minHeight, c.maxWidth / 2);
               final w = math.max(c.maxWidth, h * 2);
               return AnimatedBuilder(
                 animation: _c,
@@ -634,13 +634,16 @@ class _CenaVooState extends State<_CenaVoo> with SingleTickerProviderStateMixin 
                     child: filho,
                   );
                 },
-                child: OverflowBox(
-                  alignment: Alignment.topLeft,
-                  minWidth: w,
-                  maxWidth: w,
-                  minHeight: h,
-                  maxHeight: h,
-                  child: _imagemAviao(volta, BoxFit.cover),
+                child: SizedBox(
+                  height: h,
+                  child: OverflowBox(
+                    alignment: Alignment.topLeft,
+                    minWidth: w,
+                    maxWidth: w,
+                    minHeight: h,
+                    maxHeight: h,
+                    child: _imagemAviao(volta, BoxFit.cover),
+                  ),
                 ),
               );
             },

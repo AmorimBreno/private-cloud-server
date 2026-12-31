@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/widgets.dart';
 
 import 'arranjos.dart';
@@ -113,14 +114,21 @@ class PapelBloco extends StatelessWidget {
           right: m.h < 34 && (e.tipo == 'lembrete' || e.tipo == 'compras') ? 13 : null,
           bottom: e.tipo == 'treino' && m.e1 ? 5 : null,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisAlignment: m.h >= 34 ? MainAxisAlignment.start : MainAxisAlignment.center,
-          children: [
-            Flexible(flex: 0, child: cabeca),
-            if (extra != null) Expanded(child: Padding(padding: EdgeInsets.only(top: _antesDoExtra), child: extra)),
-          ],
-        ),
+        // bloco baixo demais para o texto: ele passa da borda e é cortado
+        child: extra == null
+            ? OverflowBox(
+                alignment: m.h >= 34 ? Alignment.topCenter : Alignment.center,
+                minHeight: 0,
+                maxHeight: double.infinity,
+                child: SizedBox(width: double.infinity, child: cabeca),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  cabeca,
+                  Expanded(child: Padding(padding: EdgeInsets.only(top: _antesDoExtra), child: extra)),
+                ],
+              ),
       );
       if (e.tipo == 'restaurante') {
         corpo = _naToalha(m, cabeca, corpo, extra);
@@ -176,13 +184,23 @@ class PapelBloco extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.all(5),
       decoration: folha(7),
+      clipBehavior: Clip.hardEdge,
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 7),
-      child: Column(
+      child: extra == null
+          // o que não cabe é cortado pela folha
+          ? OverflowBox(
+              fit: OverflowBoxFit.deferToChild,
+              alignment: Alignment.topLeft,
+              minHeight: 0,
+              maxHeight: double.infinity,
+              child: SizedBox(width: double.infinity, child: cabeca),
+            )
+          : Column(
         mainAxisSize: m.e1 ? MainAxisSize.max : MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Flexible(flex: 0, child: cabeca),
-          if (extra != null) Expanded(child: Padding(padding: const EdgeInsets.only(top: 8), child: extra)),
+          cabeca,
+          Expanded(child: Padding(padding: const EdgeInsets.only(top: 8), child: extra)),
         ],
       ),
     );

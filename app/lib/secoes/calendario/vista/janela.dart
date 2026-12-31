@@ -123,7 +123,7 @@ class _JanelaState extends State<_Janela> {
 
   Rect _lugar(Size tela, Size z) {
     final a = _de;
-    if (a == null) return Offset((tela.width - z.width) / 2, max(12, (tela.height - z.height) * .32)) & z;
+    if (a == null) return Offset((tela.width - z.width) / 2, max<double>(12, (tela.height - z.height) * .32)) & z;
     if (_encaixa) {
       return Offset(
             (a.left - 8).clamp(12.0, max(12.0, tela.width - z.width - 12)),
@@ -132,12 +132,12 @@ class _JanelaState extends State<_Janela> {
           z;
     }
     const g = 10.0, b = 12.0;
-    final y = (a.top - 6).clamp(b, max(b, tela.height - z.height - b));
+    final double y = (a.top - 6).clamp(b, max(b, tela.height - z.height - b));
     if (a.right + g + z.width <= tela.width - b) return Offset(a.right + g, y) & z;
     if (a.left - g - z.width >= b) return Offset(a.left - g - z.width, y) & z;
-    final x = (a.center.dx - z.width / 2).clamp(b, max(b, tela.width - z.width - b));
+    final double x = (a.center.dx - z.width / 2).clamp(b, max(b, tela.width - z.width - b));
     if (a.bottom + g + z.height <= tela.height - b) return Offset(x, a.bottom + g) & z;
-    return Offset(x, max(b, min(a.top - g - z.height, tela.height - z.height - b))) & z;
+    return Offset(x, max<double>(b, min(a.top - g - z.height, tela.height - z.height - b))) & z;
   }
 
   @override

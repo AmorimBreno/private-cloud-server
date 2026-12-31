@@ -64,7 +64,7 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva {
   double get ph => umDia ? 96 : 60;
   late final cena = Cenario(c);
   final _raizFoco = FocusNode(debugLabel: 'grade');
-  final _rola = ScrollController();
+  final _rola = ScrollController(keepScrollOffset: false);
   late int _alvo = _pagina(c.d);
   late final Mola _p = Mola([_alvo.toDouble()], eps: .0005, rigidez: const Rigidez(210, 26));
   late final _cab = Mola([_altoDoTopo], rigidez: Molas.altura);
@@ -130,7 +130,7 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva {
       m = l.isEmpty ? 540 : l.reduce(min) + 60;
     }
     final alto = _rola.position.viewportDimension;
-    _rola.jumpTo((m * ph / 60 - alto * .34).clamp(0, _rola.position.maxScrollExtent));
+    _rola.jumpTo((m * ph / 60 - alto * (umDia ? .46 : .348)).clamp(0, _rola.position.maxScrollExtent));
     setState(() => _posta = true);
   }
 
@@ -745,6 +745,7 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva {
                         ),
                       ),
                     Positioned(left: _esq, width: _gradeW, top: 0, bottom: 0, child: grade),
+                    if (_leva == null) ..._maisTarde(),
                     Positioned.fill(child: Fantasmas(cena.fluxo)),
                     if (_mao case final m?) Positioned.fill(child: CartaoNaMao(m, c.loja, raio: 14)),
                     if (_leva case final l?) _etiqueta(l),
@@ -757,6 +758,56 @@ class VistaGradeState extends State<VistaGrade> implements VistaViva {
       );
     },
   );
+
+  /// Um sinal no pé do dia que tem algo mais para baixo.
+  Iterable<Widget> _maisTarde() sync* {
+    final l = _larguras(_alvo), p = _de(_alvo);
+    for (final (i, d) in p.dias.indexed) {
+      if (p.blocos[i].isEmpty) continue;
+      yield Positioned(
+        left: _esq + l[i].$1,
+        width: l[i].$2 - 5,
+        bottom: 12,
+        child: Center(
+          child: ListenableBuilder(
+            listenable: _rola,
+            builder: (_, _) {
+              if (!_rola.hasClients || !_rola.position.hasViewportDimension) return const SizedBox();
+              final fim = (_rola.offset + _rola.position.viewportDimension - 12) / ph * 60;
+              final b = p.blocos[i].where((b) => b.ini >= fim).firstOrNull;
+              if (b == null) return const SizedBox();
+              return Clicavel(
+                rotulo: 'Mais tarde em ${dataLonga(d)}: ${b.e.titulo}, ${horaTexto(b.e.h)}',
+                aoTocar: () => _mostra(b.e),
+                construtor: (_, _) => Container(
+                  height: 25,
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  decoration: BoxDecoration(
+                    color: branco,
+                    borderRadius: BorderRadius.circular(99),
+                    boxShadow: [sombraCss(2, 8, .14)],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: tonsCartao(b.e.cor).cheia),
+                      ),
+                      if (umDia) Txt(horaTexto(b.e.h), 13, peso: 600, iguais: true),
+                      const Icone(Icones.agendaBaixo, tamanho: 11, cor: Cores.apagado),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+    }
+  }
 
   void _troca() {
     cena.fluxo.mede(seco: calmo(context));

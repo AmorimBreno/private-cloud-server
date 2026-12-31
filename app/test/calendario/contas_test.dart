@@ -15,7 +15,7 @@ final _j =
     jsonDecode(File(Platform.environment['CONTAS'] ?? 'test/calendario/contas.json').readAsStringSync())
         as Map<String, Object?>;
 List<List<Object?>> _t(String k) => [for (final x in _j[k]! as List) (x as List).cast<Object?>()];
-String _hex(c) => '#${(c.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0')}';
+String _hex(dynamic c) => '#${(c.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0')}';
 
 List<Object?>? _resumo(Evento? e) => e == null
     ? null

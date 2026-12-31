@@ -2,8 +2,6 @@
 /// à mostra, a vista, os avisos e o que está aberto por cima.
 library;
 
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 
 import '../../../dados/calendario.dart';
@@ -88,7 +86,11 @@ class Folha {
 const _ela = {'reuniao', 'viagem', 'conta', 'encomenda', 'consulta', 'compras'};
 
 class ControleCalendario extends ChangeNotifier {
-  ControleCalendario(this.loja) : d = Agora.hoje, _vendo = Vista.mes.per(Agora.hoje);
+  ControleCalendario(this.loja) : d = Agora.hoje, _vendo = Vista.mes.per(Agora.hoje) {
+    janela.addListener(() {
+      if (janela.value is! PedeCria) rascunho.value = null;
+    });
+  }
 
   final LojaCalendario loja;
   Vista vista = Vista.mes;
@@ -233,11 +235,8 @@ class ControleCalendario extends ChangeNotifier {
     };
   }
 
-  Timer? _hora;
-
   @override
   void dispose() {
-    _hora?.cancel();
     for (final n in [aviso, janela, rascunho, folhas, buscando]) {
       n.dispose();
     }

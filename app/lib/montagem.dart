@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:url_launcher/url_launcher.dart';
+
 import 'casca/casca.dart';
 import 'dados/arquivos.dart';
 import 'dados/entretenimento.dart';
@@ -6,6 +11,8 @@ import 'nucleo/nucleo.dart';
 import 'nucleo/nucleo_falso.dart';
 import 'secoes/arquivos/secao.dart';
 import 'secoes/arquivos/exemplos.dart' as arq;
+import 'secoes/calendario/exemplos.dart' as cal;
+import 'secoes/calendario/secao.dart';
 import 'secoes/entretenimento/exemplos.dart' as ent;
 import 'secoes/entretenimento/secao.dart';
 
@@ -17,6 +24,7 @@ Future<Nucleo> nucleoDeMostra() async {
   final n = NucleoFalso(conta: false);
   n.semeia(arq.exemplos(DateTime.now()));
   await ent.gravaExemplos(n);
+  await cal.gravaExemplosDaAgenda(n);
   return n;
 }
 
@@ -36,12 +44,41 @@ class Montagem {
       LojaEntretenimento(nucleo),
       escolheImagem: escolheImagem,
     );
+    calendario = SecaoCalendario(
+      nucleo,
+      obras: entretenimento.loja,
+      aoAbrirObra: abreObra,
+      aoAbrirLink: abreLink,
+    );
     servidor = LojaServidor(nucleo);
     controle = ControleCasca(
-      secoes: [arquivos, entretenimento],
+      secoes: [arquivos, entretenimento, calendario],
       servidor: servidor,
     );
     arquivos.liga(controle);
+  }
+
+  /// Leva para Entretenimento e abre a ficha da obra.
+  void abreObra(String id) {
+    controle.vaiSecao(entretenimento.id);
+    void tenta(int vezes) {
+      final t = entretenimento.tela;
+      if (t != null) return t.abre(id);
+      if (vezes == 0) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) => tenta(vezes - 1));
+      WidgetsBinding.instance.scheduleFrame();
+    }
+
+    tenta(30);
+  }
+
+  /// Só endereços da web saem para o navegador.
+  static void abreLink(String endereco) {
+    final u = Uri.tryParse(
+      endereco.contains('://') ? endereco : 'https://$endereco',
+    );
+    if (u == null || !(u.isScheme('http') || u.isScheme('https'))) return;
+    unawaited(launchUrl(u, mode: LaunchMode.externalApplication));
   }
 
   /// Termina o que falta gravar e fecha o banco.
@@ -53,6 +90,7 @@ class Montagem {
   final Nucleo nucleo;
   late final SecaoArquivos arquivos;
   late final SecaoEntretenimento entretenimento;
+  late final SecaoCalendario calendario;
   late final LojaServidor servidor;
   late final ControleCasca controle;
 }

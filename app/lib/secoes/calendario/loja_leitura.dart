@@ -69,6 +69,7 @@ abstract class LeituraCalendario extends ChangeNotifier {
     versao++;
     _memo.clear();
     _fixos = null;
+    _viagens = null;
     notifyListeners();
   }
 
@@ -401,12 +402,14 @@ abstract class LeituraCalendario extends ChangeNotifier {
 
   /// As viagens que ainda estão em curso entre [a] e [z].
   List<Estada> estadas(String a, String z) => [
-    for (final n in _paginas.values)
-      if (_tipo(n) == 'viagem' && _baseDe(n).visivel)
-        if (_quando(n) case Quando(:final d, df: final df?)
-            when d.compareTo(z) <= 0 && df.compareTo(a) >= 0)
-          Estada(n.id, n.titulo, d, df, n.cor ?? 'azul'),
+    for (final e in _viagens ??= [
+      for (final n in _paginas.values)
+        if (_tipo(n) == 'viagem' && _baseDe(n).visivel)
+          if (_quando(n) case Quando(:final d, df: final df?)) Estada(n.id, n.titulo, d, df, n.cor ?? 'azul'),
+    ])
+      if (e.d.compareTo(z) <= 0 && e.df.compareTo(a) >= 0) e,
   ];
+  List<Estada>? _viagens;
 
   /// O evento de um id (de vez ou de página), ou nulo se não existe mais.
   Evento? evento(String? id) {

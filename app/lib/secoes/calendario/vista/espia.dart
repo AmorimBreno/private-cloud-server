@@ -82,7 +82,7 @@ class _EspiaState extends State<Espia> {
                 ),
                 if (e.tipo != 'viagem' && e.tipo != 'aniversario')
                   _linha(
-                    Icones.denovo,
+                    iconeRepete,
                     repeteTexto(e.rep, e.d),
                     (de) => abreRepeticao(c, de, e.d, e.rep, (k) => _faz(c.loja.repete(_e!, k))),
                   ),
