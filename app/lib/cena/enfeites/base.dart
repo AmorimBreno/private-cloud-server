@@ -158,6 +158,10 @@ class _Atraso {
 typedef Habito = (double, double, void Function());
 
 /// Uma instância viva de enfeite.
+/// Daqui a quanto um movimento lento pede o quadro seguinte. A estante dorme no
+/// meio e redesenha bem menos que a tela.
+const intervaloManso = 16.0;
+
 abstract class EnfeiteVivo implements Enfeite {
   EnfeiteVivo(
     this.nome, {
@@ -192,7 +196,13 @@ abstract class EnfeiteVivo implements Enfeite {
   /// Velocidade do vento já alisada e o tempo de vida do enfeite.
   double v = 0, t = 0;
   double _vA = 0, _semAr = 0, _conserto = 0;
-  bool _arde = false, _vivo = true, _andando = false;
+  bool _arde = false, _vivo = true, _andando = false, _devagar = false;
+
+  /// Movendo-se, mas tão pouco que não precisa de todos os quadros.
+  bool get devagar => _devagar;
+
+  /// Cada espécie diz quando o que resta de movimento é lento.
+  bool get manso => false;
 
   bool get ligado => _vivo && !calmo;
 
@@ -321,7 +331,7 @@ abstract class EnfeiteVivo implements Enfeite {
   @override
   bool passo(double bruto) {
     // vindo de parado, o primeiro quadro é curto como no navegador
-    final ms = lim(bruto, 0, _andando ? 48 : 16);
+    final ms = lim(bruto, 0, _andando || _devagar ? 48 : 16);
     _habitua(bruto);
     if (calmo) {
       _assenta();
@@ -352,7 +362,16 @@ abstract class EnfeiteVivo implements Enfeite {
       mexe = true;
     }
     final fundo = quadro(ms);
-    return _andando = mexe || (fundo && _vivo);
+    final anda = mexe || (fundo && _vivo);
+    _devagar =
+        anda &&
+        _vivo &&
+        !mal &&
+        v == 0 &&
+        _atrasos.isEmpty &&
+        !corpos.any((c) => c.solto && !c.dorme) &&
+        manso;
+    return _andando = anda && !_devagar;
   }
 
   void _rodaAtrasos(double ms) {
@@ -411,14 +430,19 @@ abstract class EnfeiteVivo implements Enfeite {
 
   @override
   double? get proximoHabito {
-    if (!ligado || pausaHabitos || mal || habitos.isEmpty) return null;
-    return math.max(0, _contas.reduce(math.min));
+    if (!ligado) return null;
+    final proximo = pausaHabitos || mal || habitos.isEmpty
+        ? null
+        : math.max(0.0, _contas.reduce(math.min));
+    if (!_devagar) return proximo;
+    return math.min(intervaloManso, proximo ?? intervaloManso);
   }
 
   @override
   set vivo(bool l) {
     if (l == _vivo) return;
     _vivo = l;
+    _devagar = false;
     _esperas = null;
   }
 

@@ -65,10 +65,6 @@ class Xicara extends EnfeiteVivo {
   double _tempo = 0;
   bool _fumega = false;
 
-  /// A fumaça é lenta: 30 quadros por segundo bastam, e a estante dorme entre
-  /// um e outro.
-  static const _quadroDaFumaca = 1000 / 30;
-
   @override
   void arDo(double v, double s) {
     final f = lim(s, 0, 1);
@@ -139,7 +135,8 @@ class Xicara extends EnfeiteVivo {
 
   @override
   double? get proximoHabito =>
-      ligado && 1 - _vz.x * 1.5 > 0 ? _quadroDaFumaca : null;
+      // a fumaça é lenta: acorda a estante no ritmo manso, sem prender o quadro
+      ligado && 1 - _vz.x * 1.5 > 0 ? intervaloManso : null;
 
   @override
   bool quadro(double ms) {

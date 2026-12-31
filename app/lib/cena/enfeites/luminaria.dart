@@ -101,6 +101,14 @@ class Luminaria extends EnfeiteVivo {
   ];
 
   @override
+  bool get manso =>
+      _ang.v.abs() < 4 &&
+      (_ang.x - _ang.alvo).abs() < .6 &&
+      _luz.v.abs() < .1 &&
+      (_luz.x - _luz.alvo).abs() < .03 &&
+      _cor.v.abs() < 45;
+
+  @override
   bool quadro(double ms) {
     if (!mal && _duro) {
       final freio = math.exp(-ms / 1000 * 9);

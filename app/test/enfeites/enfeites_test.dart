@@ -131,7 +131,7 @@ void main() {
       final e = _novo(nome)..pausaHabitos = true;
       e.toque();
       var n = 0;
-      while (e.passo(16) && n < 2000) {
+      while ((e.passo(16) || e.devagar) && n < 2000) {
         n++;
       }
       // o relógio tem pêndulo e a baleia corda: demoram, mas param
@@ -181,11 +181,11 @@ void main() {
     e.solta();
   });
 
-  test('a fumaça pede 30 quadros por segundo, não um por quadro da tela', () {
+  test('a fumaça acorda a estante de tempos em tempos, sem prender o quadro', () {
     final e = _novo('xicara')..passo(0);
     final v = e.versao;
-    expect(e.passo(1000 / 30), isFalse);
-    expect(e.proximoHabito, closeTo(1000 / 30, .1));
+    expect(e.passo(intervaloManso * 2), isFalse);
+    expect(e.proximoHabito, intervaloManso);
     expect(e.versao, greaterThan(v));
     // quebrada, a fumaça some e o pedido acaba
     e.pousa(1);
@@ -195,15 +195,37 @@ void main() {
     e.solta();
   });
 
+  test('relógio e companhia: movimento lento não pede todos os quadros', () {
+    for (final nome in ['relogio', 'gato', 'luminaria']) {
+      final e = _novo(nome)..pausaHabitos = true;
+      e.toque();
+      var cheios = 0, mansos = 0;
+      for (var n = 0; n < 1500; n++) {
+        if (e.passo(16)) {
+          cheios++;
+        } else if (e.devagar) {
+          mansos++;
+          expect(e.proximoHabito, intervaloManso);
+        } else {
+          break;
+        }
+      }
+      // ignore: avoid_print
+      print('$nome: $cheios quadros cheios, $mansos mansos');
+      expect(mansos, greaterThan(cheios), reason: nome);
+      e.solta();
+    }
+  });
+
   test('a última instância que sai solta as imagens guardadas', () {
     for (final nome in loja.nomes) {
       final a = _novo(nome), b = _novo(nome);
       final m = a.cena.modelo;
       expect(b.cena.modelo, same(m), reason: 'o desenho é um só');
-      final g = ui.PictureRecorder();
-      a.pinta(ui.Canvas(g), 2);
+      final g = ui.PictureRecorder(), c = ui.Canvas(g);
+      a.pinta(c, 2);
       final uma = m.imagens;
-      b.pinta(ui.Canvas(g), 2);
+      b.pinta(c, 2);
       expect(m.imagens, uma, reason: '$nome refez imagem');
       g.endRecording().dispose();
       a.solta();

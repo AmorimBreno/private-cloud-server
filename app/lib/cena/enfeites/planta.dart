@@ -210,6 +210,12 @@ class Planta extends EnfeiteVivo {
   ];
 
   @override
+  bool get manso =>
+      _f.every((m) => m.v.abs() < 6) &&
+      _g.every((m) => m.v.abs() < 14) &&
+      _est.v.abs() < .2;
+
+  @override
   bool quadro(double ms) {
     final e = _est.x, c = lim(_cai.x, -.2, 1.3);
     for (var i = 0; i < 9; i++) {

@@ -98,6 +98,10 @@ class Globo extends EnfeiteVivo {
   ];
 
   @override
+  bool get manso =>
+      _giro.abs() < .4 && _arm.v.abs() < 3 && _sol.v.abs() < 5;
+
+  @override
   bool quadro(double ms) {
     _giro *= math.exp(-ms / 1000 * (mal ? .8 : 1.05));
     _angulo += _giro * ms / 1000;

@@ -187,6 +187,21 @@ class Gato extends EnfeiteVivo {
   ];
 
   @override
+  bool get manso =>
+      pal.v.abs() < .2 &&
+      pup.v.abs() < .2 &&
+      cx.v.abs() < 6 &&
+      cy.v.abs() < 6 &&
+      cr.v.abs() < 6 &&
+      incl.v.abs() < 8 &&
+      ore.v.abs() < 15 &&
+      oreR.v.abs() < 15 &&
+      guizo.v.abs() < 20 &&
+      onda.v.abs() < 8 &&
+      lift.v.abs() < .1 &&
+      esq.v.abs() < .05;
+
+  @override
   bool quadro(double ms) {
     final tn0 = tonto.x, sac = _sacode;
     if (mal || tn0 > .01) _fase += ms / 1000 * 2 * math.pi * .62;

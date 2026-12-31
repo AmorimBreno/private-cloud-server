@@ -95,6 +95,9 @@ class Retrato extends EnfeiteVivo {
     (4500, 8000, () => vai(1500, (t) => _facho = math.sin(math.pi * t))),
   ];
 
+  @override
+  bool get manso => _bar.v.abs() < 40 && _inc.v.abs() < .5;
+
   /// Duas casas, como o `N` do design.
   static double _n(double v) => (v * 100).round() / 100;
 

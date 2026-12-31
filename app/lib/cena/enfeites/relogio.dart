@@ -214,6 +214,11 @@ class Relogio extends EnfeiteVivo {
   ];
 
   @override
+  bool get manso =>
+      // o pêndulo balança devagar; o tique do ponteiro pede todos os quadros
+      _ss.v.abs() < 4 && (_ss.x - _ss.alvo).abs() < .5;
+
+  @override
   bool quadro(double ms) {
     if (_gira != 0 && !mal) {
       _soltos = true;
